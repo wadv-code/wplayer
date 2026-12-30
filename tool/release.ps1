@@ -249,8 +249,12 @@ if ($Publish) {
   if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
   & git commit -m "chore(release): $tagName"
   if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
-  & git tag -a $tagName -m $Notes
-  if ($LASTEXITCODE -ne 0) { throw "git tag $tagName failed." }
+  $notesFile = Join-Path $updatesDir 'release-notes.txt'
+  [System.IO.File]::WriteAllText($notesFile, $Notes, $utf8NoBom)
+  & git tag -a $tagName -F $notesFile
+  $tagExit = $LASTEXITCODE
+  Remove-Item -Path $notesFile -Force -ErrorAction SilentlyContinue
+  if ($tagExit -ne 0) { throw "git tag $tagName failed." }
   & git push origin $branchName
   if ($LASTEXITCODE -ne 0) { throw "git push origin $branchName failed." }
   & git push origin "refs/tags/$tagName"
