@@ -139,9 +139,9 @@ powershell -ExecutionPolicy Bypass -File tool/build_release.ps1 -SingleArm64
 
 - 推送 `v*` 标签触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
   校验版本 → 运行测试 → 构建全架构 APK → 生成 `version.json` → 创建 GitHub Release 并上传全部资产。
-- 更新清单默认地址（通过 gh-proxy 加速，失败自动回退 GitHub 直连）：
-  `https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/latest/download/version.json`
-  - 发布产物中的 APK 下载地址与客户端解析出的 GitHub 链接同样自动经 `https://edgeone.gh-proxy.org/` 代理，失败时回退直连
+- 更新清单默认地址：`https://github.com/wadv-code/wplayer/releases/latest/download/version.json`
+  - 客户端请求版本清单与下载 APK 时，内部自动将 GitHub 地址改写为 `https://edgeone.gh-proxy.org/` 代理地址，失败时回退 GitHub 直连
+  - `version.json` 中仍保存原始 GitHub 直链，不写入代理地址
   - `version.json` 包含 `versionCode / versionName / url / urls / notes / force`
   - `urls` 按 `arm64-v8a / armeabi-v7a / x86_64` 提供下载地址，客户端按设备 ABI 选择并回退 `url`
   - 可通过 `--dart-define=UPDATE_MANIFEST_URL=...` 覆盖清单地址

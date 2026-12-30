@@ -79,7 +79,7 @@ jobs:
       - name: Build multi-ABI release APKs
         shell: pwsh
         run: |
-          $manifestUrl = "https://edgeone.gh-proxy.org/$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/version.json"
+          $manifestUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/version.json"
           ./tool/build_release.ps1 -DartDefines "UPDATE_MANIFEST_URL=$manifestUrl"
 
       - name: Prepare release assets
@@ -88,7 +88,7 @@ jobs:
           $abis = @('arm64-v8a', 'armeabi-v7a', 'x86_64')
           New-Item -ItemType Directory -Force updates | Out-Null
           $tag = $env:GITHUB_REF_NAME
-          $repoUrl = "https://edgeone.gh-proxy.org/$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $repoUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
           $urls = [ordered]@{}
           foreach ($abi in $abis) {
             $src = "build/app/outputs/flutter-apk/app-$abi-release.apk"

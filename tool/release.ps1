@@ -27,7 +27,7 @@ param(
   [string]$Version,
   [string]$Notes,
   [switch]$Force,
-  [string]$ServerBase = 'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/download',
+  [string]$ServerBase = 'https://github.com/wadv-code/wplayer/releases/download',
   [switch]$DryRun,
   [switch]$Publish,
   [switch]$Interactive

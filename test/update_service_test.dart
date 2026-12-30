@@ -108,6 +108,11 @@ void main() {
       expect(empty.hasDownloadUrl, isFalse);
     });
 
+    test('默认清单地址保持 GitHub 直链，不写入代理地址', () {
+      expect(UpdateService.defaultManifestUrl, UpdateService.directManifestUrl);
+      expect(UpdateService.defaultManifestUrl, isNot(contains(UpdateService.githubProxy)));
+    });
+
     test('GitHub 地址自动改写为 gh-proxy，代理/非 GitHub 地址保持不变', () {
       expect(
         UpdateService.proxifyUrl(
@@ -320,6 +325,34 @@ void main() {
         currentCode: 5,
       );
       expect(await older.check(), isNull);
+    });
+
+    test('分 ABI 安装包的偏移 versionCode 按基础构建号比较', () async {
+      expect(UpdateService.baseVersionCode(2003), 3);
+      expect(UpdateService.baseVersionCode(3004), 4);
+      expect(UpdateService.baseVersionCode(4), 4);
+
+      final code3 = serviceWith(
+        (_) async => _json(const {
+          'versionCode': 3,
+          'versionName': '1.0.2',
+          'url': 'https://github.com/wadv-code/wplayer/releases/download/v1.0.2/wplayer-1.0.2-arm64-v8a.apk',
+        }),
+        currentCode: 2003,
+      );
+      expect(await code3.check(), isNull);
+
+      final code4 = serviceWith(
+        (_) async => _json(const {
+          'versionCode': 4,
+          'versionName': '1.0.3',
+          'url': 'https://github.com/wadv-code/wplayer/releases/download/v1.0.3/wplayer-1.0.3-arm64-v8a.apk',
+        }),
+        currentCode: 2003,
+      );
+      final info = await code4.check();
+      expect(info, isNotNull);
+      expect(info!.versionCode, 4);
     });
 
     test('清单格式错误与非 200 响应抛出 UpdateException', () async {

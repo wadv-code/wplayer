@@ -139,12 +139,12 @@ class UpdateService {
   static const String directManifestUrl =
       'https://github.com/wadv-code/wplayer/releases/latest/download/version.json';
 
-  /// 版本清单地址：默认经 gh-proxy 代理访问 GitHub 最新 Release 的 version.json；
+  /// 版本清单地址：默认直连 GitHub 最新 Release 的 version.json；
+  /// 客户端请求时内部自动改写为 gh-proxy 代理，失败再回退直连。
   /// 也可通过 `--dart-define=UPDATE_MANIFEST_URL=...` 覆盖。
   static const String defaultManifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
-    defaultValue:
-        'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
+    defaultValue: directManifestUrl,
   );
 
   /// 将 GitHub 直链改写为 gh-proxy 地址；已是代理地址或非 GitHub 地址则保持不变。
@@ -233,6 +233,12 @@ class UpdateService {
     return int.tryParse(package.buildNumber) ?? 0;
   }
 
+  /// 分 ABI 打包时 Flutter 会自动给 APK 的 versionCode 加上 1000 × ABI 序号
+  /// （如 arm64-v8a 为 +2000），而版本清单记录的是 pubspec 里的基础构建号。
+  /// 比较更新时还原基础构建号，避免安装包 versionCode 永大于清单导致漏更新。
+  static int baseVersionCode(int versionCode) =>
+      versionCode >= 1000 ? versionCode % 1000 : versionCode;
+
   /// 当前版本展示文案，如 `v1.0.0 (1)`
   Future<String> currentVersionLabel() async {
     if (versionLabelReader != null) return versionLabelReader!();
@@ -265,7 +271,9 @@ class UpdateService {
         if (info.versionCode <= 0 || info.versionName.isEmpty || !info.hasDownloadUrl) {
           throw const UpdateException('版本清单格式不正确');
         }
-        if (info.versionCode <= await currentVersionCode()) return null;
+        if (info.versionCode <= baseVersionCode(await currentVersionCode())) {
+          return null;
+        }
         return info;
       } on UpdateException catch (error) {
         lastError = error;
