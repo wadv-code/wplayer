@@ -804,17 +804,56 @@ Future<void> _showSleepTimerSheet(BuildContext context, WidgetRef ref) async {
   }
 }
 
-class _ProgressBar extends ConsumerWidget {
+class _ProgressBar extends ConsumerStatefulWidget {
   const _ProgressBar({required this.onSeek});
 
   final ValueChanged<Duration> onSeek;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ProgressBar> createState() => _ProgressBarState();
+}
+
+class _ProgressBarState extends ConsumerState<_ProgressBar> {
+  /// 拖动进度条期间的预览位置（毫秒）。拖动时只更新这个本地值，
+  /// 不调用 seek；松手后才执行一次跳转，避免播放线程被频繁 seek 卡顿。
+  double? _dragMs;
+
+  /// 松手后、播放器位置尚未追上目标前的过渡预览，防止滑块瞬间回弹。
+  double? _pendingMs;
+  Timer? _settleTimer;
+
+  @override
+  void dispose() {
+    _settleTimer?.cancel();
+    super.dispose();
+  }
+
+  void _finishDrag(double v) {
+    setState(() {
+      _dragMs = null;
+      _pendingMs = v;
+    });
+    _settleTimer?.cancel();
+    _settleTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _pendingMs != null) {
+        setState(() => _pendingMs = null);
+      }
+    });
+    widget.onSeek(Duration(milliseconds: v.round()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final position = ref.watch(playerProvider.select((s) => s.position));
     final duration = ref.watch(playerProvider.select((s) => s.duration));
     final totalMs = duration.inMilliseconds <= 0 ? 1 : duration.inMilliseconds;
-    final value = position.inMilliseconds.clamp(0, totalMs).toDouble();
+    final playbackMs = position.inMilliseconds.clamp(0, totalMs).toDouble();
+    if (_pendingMs != null && (playbackMs - _pendingMs!).abs() <= 800) {
+      _settleTimer?.cancel();
+      _pendingMs = null;
+    }
+    final displayMs = (_dragMs ?? _pendingMs ?? playbackMs).clamp(0, totalMs).toDouble();
+    final displayPosition = Duration(milliseconds: displayMs.round());
     return Column(
       children: [
         SliderTheme(
@@ -824,9 +863,10 @@ class _ProgressBar extends ConsumerWidget {
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
           ),
           child: Slider(
-            value: value,
+            value: displayMs,
             max: totalMs.toDouble(),
-            onChanged: (v) => onSeek(Duration(milliseconds: v.round())),
+            onChanged: (v) => setState(() => _dragMs = v),
+            onChangeEnd: _finishDrag,
           ),
         ),
         Padding(
@@ -834,7 +874,7 @@ class _ProgressBar extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_fmt(position), style: TextStyle(color: context.appColors.textMuted, fontSize: 11)),
+              Text(_fmt(displayPosition), style: TextStyle(color: context.appColors.textMuted, fontSize: 11)),
               Text(_fmt(duration), style: TextStyle(color: context.appColors.textMuted, fontSize: 11)),
             ],
           ),

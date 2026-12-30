@@ -187,6 +187,34 @@ void main() {
       expect(find.byType(HomePage), findsOneWidget);
       expect(find.descendant(of: find.byType(MiniPlayer), matching: heroFinder()), findsOneWidget);
     });
+
+    testWidgets('拖动进度条期间不 seek，松手后才跳转一次', (tester) async {
+      await pumpHome(tester);
+      await tester.tap(find.text('Song 1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingPage), findsOneWidget);
+
+      final sliderFinder = find.descendant(
+        of: find.byType(NowPlayingPage),
+        matching: find.byType(Slider),
+      ).first;
+      final initial = tester.widget<Slider>(sliderFinder).value;
+      expect(fake.lastSeek, isNull);
+
+      final gesture = await tester.startGesture(tester.getCenter(sliderFinder));
+      await tester.pump();
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      // 拖动过程中仅更新滑块预览，不触发播放器 seek。
+      expect(fake.lastSeek, isNull);
+      expect(tester.widget<Slider>(sliderFinder).value, isNot(initial));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      // 松手后只跳转一次到最终位置。
+      expect(fake.lastSeek, isNotNull);
+      expect(fake.lastSeek!.inMilliseconds, greaterThan(0));
+    });
   });
 
   group('正在播放页浅色模式', () {
