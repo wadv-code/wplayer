@@ -7,7 +7,7 @@ import '../../core/theme/app_theme.dart';
 
 /// wPlayer 应用名与版本号（与 pubspec.yaml 的 `version: 1.0.0+1` 保持一致）。
 const String kAppName = 'wPlayer';
-const String kAppVersion = '1.0.3';
+const String kAppVersion = '1.0.4';
 
 /// 品牌素材（vector 源 + PNG 位图，均由 `tool/render_brand_icons.py` 同源生成）。
 ///
