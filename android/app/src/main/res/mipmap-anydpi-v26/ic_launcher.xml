@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8.0+ 自适应启动图标（亮色主题、音乐主题）：
+     background = 亮青蓝对角渐变 drawable（drawable/ic_launcher_background.xml：#1EA8F5 -> #29B6F6 -> #4DD0E1）
+     foreground = 108dp 画布矢量前景（由 tool/gen_adaptive_foreground.py 生成 drawable/ic_launcher_foreground.xml：墨蓝声波 + 黑胶唱片 + 亮色唱片标 + 音符），
+                  1024 几何整体缩放 60/1024 = 0.05859375、平移 (24,24) 后外接 [24,84]dp，落在居中 66dp 安全区 [21,87] 内
+     monochrome = Android 13+ 主题图标用的纯白单色矢量（drawable/ic_launcher_monochrome.xml），
+                  与彩色前景同一套几何/缩放/居中，不再复用彩色前景 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

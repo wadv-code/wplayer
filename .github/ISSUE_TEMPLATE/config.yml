@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 下载最新版本
+    url: https://github.com/wadv-code/wplayer/releases/latest
+    about: 前往 GitHub Releases 下载最新 APK
+  - name: 参与贡献指南
+    url: https://github.com/wadv-code/wplayer/blob/main/CONTRIBUTING.md
+    about: 查看开发环境、代码规范与提交 PR 的流程

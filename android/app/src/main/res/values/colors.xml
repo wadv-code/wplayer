@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- wPlayer 品牌色（与 lib/core/theme/app_theme.dart、assets/branding/wplayer_logo.svg 一致）
+         ic_launcher_background 保持亮色兜底值（自适应图标背景实际使用 drawable/ic_launcher_background.xml 渐变，
+         这里作为纯色回退/旧工具读取；wplayer_background 仍是启动页/应用深色基底 #0B0E12）。 -->
+    <color name="ic_launcher_background">#29B6F6</color>
+    <color name="wplayer_background">#0B0E12</color>
+    <color name="wplayer_accent">#29B6F6</color>
+    <color name="wplayer_accent_light">#4DD0E1</color>
+</resources>

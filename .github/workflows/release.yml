@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches pubspec version
+        shell: pwsh
+        run: |
+          $pubspec = Get-Content pubspec.yaml -Raw
+          $m = [regex]::Match($pubspec, '(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$')
+          if (-not $m.Success) { throw 'pubspec.yaml version must look like x.y.z+n' }
+          $name = $m.Groups[1].Value
+          $code = $m.Groups[2].Value
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$name") { throw "Tag $tag does not match pubspec version v$name" }
+          "VERSION_NAME=$name" >> $env:GITHUB_ENV
+          "VERSION_CODE=$code" >> $env:GITHUB_ENV
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Restore release keystore
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:KEYSTORE_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:KEYSTORE_PASSWORD) -or
+              [string]::IsNullOrWhiteSpace($env:KEY_ALIAS) -or
+              [string]::IsNullOrWhiteSpace($env:KEY_PASSWORD)) {
+            throw 'Missing signing secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD'
+          }
+          $keystorePath = Join-Path $PWD 'android\app\release-keystore.jks'
+          [IO.File]::WriteAllBytes($keystorePath, [Convert]::FromBase64String($env:KEYSTORE_BASE64))
+          $props = @(
+            "storePassword=$env:KEYSTORE_PASSWORD"
+            "keyPassword=$env:KEY_PASSWORD"
+            "keyAlias=$env:KEY_ALIAS"
+            "storeFile=release-keystore.jks"
+          ) -join "`n"
+          [IO.File]::WriteAllText((Join-Path $PWD 'android\key.properties'), $props)
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Prepare sqlite assets
+        shell: pwsh
+        run: ./tool/prepare_sqlite_assets.ps1
+
+      - name: Static analysis
+        run: flutter analyze --no-pub
+
+      - name: Run tests
+        run: flutter test --no-pub
+
+      - name: Build multi-ABI release APKs
+        shell: pwsh
+        run: |
+          $manifestUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/version.json"
+          ./tool/build_release.ps1 -DartDefines "UPDATE_MANIFEST_URL=$manifestUrl"
+
+      - name: Prepare release assets
+        shell: pwsh
+        run: |
+          $abis = @('arm64-v8a', 'armeabi-v7a', 'x86_64')
+          New-Item -ItemType Directory -Force updates | Out-Null
+          $tag = $env:GITHUB_REF_NAME
+          $repoUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $urls = [ordered]@{}
+          foreach ($abi in $abis) {
+            $src = "build/app/outputs/flutter-apk/app-$abi-release.apk"
+            if (-not (Test-Path $src)) { throw "Missing APK: $src" }
+            $apkName = "wplayer-$env:VERSION_NAME-$abi.apk"
+            Copy-Item $src "updates/$apkName" -Force
+            $urls[$abi] = "$repoUrl/releases/download/$tag/$apkName"
+          }
+          $notes = (git tag -l --format='%(contents)' $tag | Out-String).Trim()
+          if (-not $notes) { $notes = '修复已知问题，优化使用体验。' }
+          [IO.File]::WriteAllText((Join-Path $PWD 'release_notes.txt'), $notes)
+          $manifest = [ordered]@{
+            versionCode = [int]$env:VERSION_CODE
+            versionName = $env:VERSION_NAME
+            url = $urls['arm64-v8a']
+            urls = $urls
+            notes = $notes
+            force = $false
+          }
+          $json = $manifest | ConvertTo-Json -Depth 5
+          [IO.File]::WriteAllText(
+            (Join-Path $PWD 'updates/version.json'),
+            $json,
+            (New-Object System.Text.UTF8Encoding $false)
+          )
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = @(
+            "updates/wplayer-$env:VERSION_NAME-arm64-v8a.apk"
+            "updates/wplayer-$env:VERSION_NAME-armeabi-v7a.apk"
+            "updates/wplayer-$env:VERSION_NAME-x86_64.apk"
+            "updates/version.json"
+          )
+          gh release create $env:GITHUB_REF_NAME @assets --title $env:GITHUB_REF_NAME --notes-file release_notes.txt --latest

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- wPlayer 启动页（API 21+）：深色背景 #0B0E12 + 居中彩色品牌 mark（drawable-nodpi/wplayer_mark.png）。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/wplayer_background" />
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/wplayer_mark" />
+    </item>
+</layer-list>

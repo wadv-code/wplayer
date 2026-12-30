@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- wPlayer 启动页：深色背景 #0B0E12 + 居中彩色品牌 mark（透明底 PNG，drawable-nodpi/wplayer_mark.png：
+     墨蓝黑胶唱片 + 亮青蓝唱片标 + 墨蓝音符 + 左右声波弧，由 tool/render_brand_icons.py 从 assets/branding/wplayer_logo.svg 同源生成）。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/wplayer_background" />
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/wplayer_mark" />
+    </item>
+</layer-list>
