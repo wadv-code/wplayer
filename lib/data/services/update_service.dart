@@ -8,6 +8,20 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+/// 默认的 GitHub 直链代理地址（可在设置页修改并开启）。
+const String kDefaultUpdateProxyUrl = 'https://edgeone.gh-proxy.org/';
+
+/// 更新代理配置：关闭时直连 GitHub，开启后 GitHub 地址经代理访问并支持直连回退。
+class UpdateProxyConfig {
+  const UpdateProxyConfig({
+    this.enabled = false,
+    this.url = kDefaultUpdateProxyUrl,
+  });
+
+  final bool enabled;
+  final String url;
+}
+
 /// 更新流程内部异常，message 可直接展示给用户
 class UpdateException implements Exception {
   const UpdateException(this.message);
@@ -122,6 +136,7 @@ class UpdateService {
     this.versionCodeReader,
     this.versionLabelReader,
     this.abiReader,
+    this.proxyConfigReader,
   }) : _dio = dio ??
             Dio(
               BaseOptions(
@@ -132,8 +147,11 @@ class UpdateService {
               ),
             );
 
-  /// GitHub 直链代理：用于加速版本清单检查与 APK 下载。
-  static const String githubProxy = 'https://edgeone.gh-proxy.org/';
+  /// 默认 GitHub 直链代理地址（设置页可修改，默认不开启）。
+  static const String defaultProxyUrl = kDefaultUpdateProxyUrl;
+
+  /// 兼容旧调用：默认代理地址的别名。
+  static const String githubProxy = kDefaultUpdateProxyUrl;
 
   /// GitHub 直连的最新版本清单地址。
   static const String directManifestUrl =
@@ -147,23 +165,37 @@ class UpdateService {
     defaultValue: directManifestUrl,
   );
 
-  /// 将 GitHub 直链改写为 gh-proxy 地址；已是代理地址或非 GitHub 地址则保持不变。
-  static String proxifyUrl(String url) {
+  /// 规范化代理地址：补全 https:// 并确保以 `/` 结尾。
+  static String normalizeProxyBase(String raw) {
+    var base = raw.trim();
+    if (base.isEmpty) base = kDefaultUpdateProxyUrl;
+    if (!base.contains('://')) base = 'https://$base';
+    if (!base.endsWith('/')) base = '$base/';
+    return base;
+  }
+
+  /// 将 GitHub 直链改写为指定代理地址；已是该代理地址或非 GitHub 地址则保持不变。
+  static String proxifyUrl(
+    String url, {
+    String proxyBase = kDefaultUpdateProxyUrl,
+  }) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return trimmed;
-    if (trimmed.startsWith(githubProxy)) return trimmed;
+    final base = normalizeProxyBase(proxyBase);
+    if (trimmed.startsWith(base)) return trimmed;
     final uri = Uri.tryParse(trimmed);
     if (uri != null && (uri.host == 'github.com' || uri.host == 'www.github.com')) {
-      return '$githubProxy$trimmed';
+      return '$base$trimmed';
     }
     return trimmed;
   }
 
   /// 从代理地址还原 GitHub 直链，供代理失败时回退直连。
-  static String? _directGithubUrl(String url) {
+  static String? _directGithubUrl(String url, String proxyBase) {
     final trimmed = url.trim();
-    if (!trimmed.startsWith(githubProxy)) return null;
-    final rest = trimmed.substring(githubProxy.length);
+    final base = normalizeProxyBase(proxyBase);
+    if (!trimmed.startsWith(base)) return null;
+    final rest = trimmed.substring(base.length);
     final uri = Uri.tryParse(rest);
     if (uri != null && (uri.host == 'github.com' || uri.host == 'www.github.com')) {
       return rest;
@@ -171,10 +203,17 @@ class UpdateService {
     return null;
   }
 
-  /// 优先代理地址，GitHub 链接附带直连兜底。
-  static List<String> _candidateUrls(String raw) {
-    final proxied = proxifyUrl(raw);
-    final direct = _directGithubUrl(proxied);
+  UpdateProxyConfig get _proxyConfig =>
+      proxyConfigReader?.call() ?? const UpdateProxyConfig();
+
+  /// 开启代理时优先代理地址，并对 GitHub 链接附带直连兜底；关闭时只直连。
+  List<String> _candidateUrls(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const [];
+    final config = _proxyConfig;
+    if (!config.enabled) return [trimmed];
+    final proxied = proxifyUrl(trimmed, proxyBase: config.url);
+    final direct = _directGithubUrl(proxied, config.url);
     return [proxied, if (direct != null && direct != proxied) direct];
   }
 
@@ -192,6 +231,9 @@ class UpdateService {
   final Dio _dio;
   final Future<int> Function()? versionCodeReader;
   final Future<String> Function()? versionLabelReader;
+
+  /// 动态读取设置页的代理开关与地址；关闭时直连 GitHub。
+  final UpdateProxyConfig Function()? proxyConfigReader;
 
   /// 当前设备 ABI（如 `arm64-v8a`）；测试可注入，返回 null 时回退清单 `url`。
   final String? Function()? abiReader;
@@ -211,11 +253,14 @@ class UpdateService {
     }
   }
 
-  /// 按当前设备 ABI 解析实际下载地址（GitHub 链接自动走 gh-proxy 代理）；
+  /// 按当前设备 ABI 解析实际下载地址（开启代理时 GitHub 链接自动改写）；
   /// 无法解析时返回 null。
   String? resolveDownloadUrl(UpdateInfo info) {
     final resolved = info.urlForAbi(_currentAbi());
-    return resolved.isEmpty ? null : proxifyUrl(resolved);
+    if (resolved.isEmpty) return null;
+    final config = _proxyConfig;
+    if (!config.enabled) return resolved.trim();
+    return proxifyUrl(resolved, proxyBase: config.url);
   }
 
   /// 已下载 APK 的缓存文件名：同时包含 versionName 与 versionCode，
@@ -247,7 +292,7 @@ class UpdateService {
   }
 
   /// 检查更新；已是最新（清单版本不高于当前）时返回 null。
-  /// 优先走 gh-proxy 代理，失败时自动回退 GitHub 直连。
+  /// 设置开启代理时优先走代理，失败自动回退 GitHub 直连。 
   Future<UpdateInfo?> check() async {
     final candidates = _candidateUrls(manifestUrl);
     UpdateException? lastError;

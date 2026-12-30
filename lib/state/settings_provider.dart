@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/services/update_service.dart' show kDefaultUpdateProxyUrl;
+
 /// 可选的强调色预设：名称 + 主强调色 + 次强调色 + 深色底色（用于渐变/动态背景）。
 enum AccentPreset {
   cyan('青蓝', Color(0xFF29B6F6), Color(0xFF4DD0E1), Color(0xFF1EA8F5)),
@@ -59,6 +61,8 @@ class DbSettingsStore implements SettingsStore {
 
 const kSettingTheme = 'ui.theme';
 const kSettingAccent = 'ui.accent';
+const kSettingUpdateProxyEnabled = 'update.proxy.enabled';
+const kSettingUpdateProxyUrl = 'update.proxy.url';
 
 /// 应用外观状态：主题模式（跟随系统/深色/浅色）+ 强调色预设。
 class AppearanceState {
@@ -123,6 +127,69 @@ class AppearanceNotifier extends Notifier<AppearanceState> {
 
 final appearanceProvider =
     NotifierProvider<AppearanceNotifier, AppearanceState>(AppearanceNotifier.new);
+
+/// 更新代理设置：开关默认关闭，代理地址可编辑。
+class UpdateProxyState {
+  const UpdateProxyState({
+    this.enabled = false,
+    this.url = kDefaultUpdateProxyUrl,
+  });
+
+  final bool enabled;
+  final String url;
+
+  UpdateProxyState copyWith({bool? enabled, String? url}) => UpdateProxyState(
+        enabled: enabled ?? this.enabled,
+        url: url ?? this.url,
+      );
+}
+
+class UpdateProxyNotifier extends Notifier<UpdateProxyState> {
+  Future<void>? _loadFuture;
+
+  @override
+  UpdateProxyState build() {
+    _loadFuture = _load();
+    return const UpdateProxyState();
+  }
+
+  /// 等待已保存的代理设置加载完成（用于启动检查更新前避免读到默认值）。
+  Future<void> ensureLoaded() => _loadFuture ??= _load();
+
+  Future<void> _load() async {
+    final store = ref.read(settingsStoreProvider);
+    try {
+      final enabled = await store.read(kSettingUpdateProxyEnabled);
+      final url = await store.read(kSettingUpdateProxyUrl);
+      if (!ref.mounted) return;
+      state = UpdateProxyState(
+        enabled: enabled == 'true',
+        url: url ?? kDefaultUpdateProxyUrl,
+      );
+    } catch (_) {
+      // 读取失败保持默认：关闭代理、使用默认地址。
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    state = state.copyWith(enabled: enabled);
+    try {
+      await ref
+          .read(settingsStoreProvider)
+          .write(kSettingUpdateProxyEnabled, enabled ? 'true' : 'false');
+    } catch (_) {}
+  }
+
+  Future<void> setUrl(String url) async {
+    state = state.copyWith(url: url);
+    try {
+      await ref.read(settingsStoreProvider).write(kSettingUpdateProxyUrl, url);
+    } catch (_) {}
+  }
+}
+
+final updateProxyProvider =
+    NotifierProvider<UpdateProxyNotifier, UpdateProxyState>(UpdateProxyNotifier.new);
 
 /// 运行时生效的强调色（默认青蓝）；页面里的固定强调色请优先通过 `context.accent` 或
 /// `accentColorProvider` 获取，以便主题切换立即生效。

@@ -385,7 +385,7 @@ void main() {
   });
 
   group('设置 Tab 嵌入', () {
-    testWidgets('无返回箭头，分组顺序：外观 → 音频 → 曲库与文件夹 → 搜索历史 → 关于', (tester) async {
+    testWidgets('无返回箭头，分组顺序：外观 → 音频 → 曲库与文件夹 → 搜索历史 → 更新 → 关于', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -399,7 +399,7 @@ void main() {
       expect(find.byType(BackButton), findsNothing);
 
       final ys = [
-        for (final label in ['外观', '音频', '曲库与文件夹', '搜索历史', '关于'])
+        for (final label in ['外观', '音频', '曲库与文件夹', '搜索历史', '更新', '关于'])
           tester.getTopLeft(find.text(label)).dy,
       ];
       for (var i = 1; i < ys.length; i++) {

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wplayer/data/db/database.dart';
 import 'package:wplayer/data/repositories/library_repository.dart';
 import 'package:wplayer/data/repositories/library_scanner.dart';
+import 'package:wplayer/data/services/update_service.dart' show kDefaultUpdateProxyUrl;
 import 'package:wplayer/state/library_provider.dart';
 import 'package:wplayer/state/player_provider.dart';
 import 'package:wplayer/state/settings_provider.dart';
@@ -149,6 +150,32 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(restored.read(appearanceProvider).themeMode, ThemeMode.system);
       expect(restored.read(appearanceProvider).accent, AccentPreset.violet);
+    });
+
+    test('默认更新代理关闭，开关与地址写入存储并可恢复', () async {
+      final store = MemorySettingsStore();
+      final container = ProviderContainer(
+        overrides: [settingsStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      final initial = container.read(updateProxyProvider);
+      expect(initial.enabled, isFalse);
+      expect(initial.url, kDefaultUpdateProxyUrl);
+
+      final notifier = container.read(updateProxyProvider.notifier);
+      await notifier.setEnabled(true);
+      await notifier.setUrl('https://proxy.example.com/');
+      expect(store.values[kSettingUpdateProxyEnabled], 'true');
+      expect(store.values[kSettingUpdateProxyUrl], 'https://proxy.example.com/');
+
+      final restored = ProviderContainer(
+        overrides: [settingsStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(restored.dispose);
+      restored.read(updateProxyProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(restored.read(updateProxyProvider).enabled, isTrue);
+      expect(restored.read(updateProxyProvider).url, 'https://proxy.example.com/');
     });
 
     test('DbSettingsStore 读写数据库 app_settings 并跨会话恢复', () async {

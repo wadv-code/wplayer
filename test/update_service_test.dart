@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wplayer/data/db/database.dart';
 import 'package:wplayer/data/services/update_service.dart';
 import 'package:wplayer/state/library_provider.dart';
+import 'package:wplayer/state/settings_provider.dart';
 import 'package:wplayer/state/update_provider.dart';
 import 'package:wplayer/ui/pages/home_page.dart';
 import 'package:wplayer/ui/pages/settings_page.dart';
@@ -127,6 +128,14 @@ void main() {
         UpdateService.proxifyUrl('https://example.com/a.apk'),
         'https://example.com/a.apk',
       );
+      // 自定义代理地址会自动补全协议和结尾斜杠。
+      expect(
+        UpdateService.proxifyUrl(
+          'https://github.com/wadv-code/wplayer/releases/download/v1.0.0/a.apk',
+          proxyBase: 'proxy.example.com',
+        ),
+        'https://proxy.example.com/https://github.com/wadv-code/wplayer/releases/download/v1.0.0/a.apk',
+      );
     });
 
     test('resolveDownloadUrl 按设备 ABI 选择地址并支持兜底', () {
@@ -187,7 +196,26 @@ void main() {
       );
       expect(
         UpdateService(dio: dio, abiReader: () => 'arm64-v8a').resolveDownloadUrl(githubInfo),
+        githubInfo.url,
+      );
+      expect(
+        UpdateService(
+          dio: dio,
+          abiReader: () => 'arm64-v8a',
+          proxyConfigReader: () => const UpdateProxyConfig(enabled: true),
+        ).resolveDownloadUrl(githubInfo),
         'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/download/v1.0.11/wplayer-1.0.11-arm64-v8a.apk',
+      );
+      expect(
+        UpdateService(
+          dio: dio,
+          abiReader: () => 'arm64-v8a',
+          proxyConfigReader: () => const UpdateProxyConfig(
+            enabled: true,
+            url: 'https://my-proxy.example/',
+          ),
+        ).resolveDownloadUrl(githubInfo),
+        'https://my-proxy.example/https://github.com/wadv-code/wplayer/releases/download/v1.0.11/wplayer-1.0.11-arm64-v8a.apk',
       );
     });
 
@@ -270,12 +298,48 @@ void main() {
       expect(info.versionName, '1.0.1');
       expect(info.notes, '更新说明');
       expect(info.force, isTrue);
+      expect(adapter.lastOptions!.uri.host, 'github.com');
+      expect(
+        adapter.lastOptions!.uri.path,
+        '/wadv-code/wplayer/releases/latest/download/version.json',
+      );
+      expect(adapter.lastOptions!.uri.queryParameters['t'], isNotEmpty);
+    });
+
+    test('开启代理后检查更新默认走 gh-proxy，支持自定义代理地址', () async {
+      final dio = Dio(BaseOptions(validateStatus: (_) => true));
+      final adapter = _FakeAdapter((_) async => _json(const {
+            'versionCode': 6,
+            'versionName': '1.0.1',
+            'url': 'https://github.com/wadv-code/wplayer/releases/download/v1.0.1/wplayer-1.0.1.apk',
+          }));
+      dio.httpClientAdapter = adapter;
+      final service = UpdateService(
+        dio: dio,
+        versionCodeReader: () async => 5,
+        proxyConfigReader: () => const UpdateProxyConfig(enabled: true),
+      );
+      await service.check();
       expect(adapter.lastOptions!.uri.host, 'edgeone.gh-proxy.org');
       expect(
         adapter.lastOptions!.uri.path,
         '/https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
       );
-      expect(adapter.lastOptions!.uri.queryParameters['t'], isNotEmpty);
+
+      final custom = UpdateService(
+        dio: dio,
+        versionCodeReader: () async => 5,
+        proxyConfigReader: () => const UpdateProxyConfig(
+          enabled: true,
+          url: 'https://proxy.example.com',
+        ),
+      );
+      await custom.check();
+      expect(adapter.lastOptions!.uri.host, 'proxy.example.com');
+      expect(
+        adapter.lastOptions!.uri.path,
+        '/https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
+      );
     });
 
     test('代理检查更新失败时自动回退 GitHub 直连', () async {
@@ -297,6 +361,7 @@ void main() {
       final service = UpdateService(
         dio: dio,
         versionCodeReader: () async => 5,
+        proxyConfigReader: () => const UpdateProxyConfig(enabled: true),
       );
 
       final info = await service.check();
@@ -501,6 +566,44 @@ void main() {
       await tester.tap(find.text('检查更新'));
       await tester.pumpAndSettle();
       expect(find.text('无法连接更新服务器'), findsOneWidget);
+    });
+
+    testWidgets('代理默认关闭，可开启并修改地址且持久化', (tester) async {
+      final store = MemorySettingsStore();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            settingsStoreProvider.overrideWithValue(store),
+            updateServiceProvider.overrideWithValue(_FakeUpdateService()),
+          ],
+          child: const MaterialApp(home: SettingsPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('使用代理'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsPage)),
+      );
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, kDefaultUpdateProxyUrl);
+      expect(tester.widget<Switch>(find.byType(Switch).first).value, isFalse);
+
+      await tester.enterText(find.byType(TextField), 'https://proxy.example.com/');
+      await tester.pump();
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+
+      expect(container.read(updateProxyProvider).enabled, isTrue);
+      expect(container.read(updateProxyProvider).url, 'https://proxy.example.com/');
+      expect(store.values[kSettingUpdateProxyEnabled], 'true');
+      expect(store.values[kSettingUpdateProxyUrl], 'https://proxy.example.com/');
     });
 
     test('测试环境默认关闭启动自动检查更新', () {

@@ -161,12 +161,14 @@ class SettingsPage extends ConsumerWidget {
         ),
 
         // ------------------------------------------------------------------
-        // 关于
+        // 更新
         // ------------------------------------------------------------------
-        const _GroupTitle('关于'),
+        const _GroupTitle('更新'),
         _SettingsCard(
           child: Column(
             children: [
+              const _UpdateProxySection(),
+              const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
                 leading: Icon(Icons.system_update_alt_rounded, color: accent),
                 title: Text('检查更新', style: TextStyle(color: context.appColors.textPrimary)),
@@ -177,18 +179,24 @@ class SettingsPage extends ConsumerWidget {
                 trailing: Icon(Icons.chevron_right_rounded, color: context.appColors.textMuted),
                 onTap: () => _checkUpdate(context, ref),
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: Icon(Icons.info_outline_rounded, color: context.appColors.textSecondary),
-                title: Text('关于 $kAppName', style: TextStyle(color: context.appColors.textPrimary)),
-                subtitle: Text(
-                  '版本 $kAppVersion',
-                  style: TextStyle(color: context.appColors.textSecondary, fontSize: 12),
-                ),
-                trailing: Icon(Icons.chevron_right_rounded, color: context.appColors.textMuted),
-                onTap: () => showAboutWPlayerDialog(context),
-              ),
             ],
+          ),
+        ),
+
+        // ------------------------------------------------------------------
+        // 关于
+        // ------------------------------------------------------------------
+        const _GroupTitle('关于'),
+        _SettingsCard(
+          child: ListTile(
+            leading: Icon(Icons.info_outline_rounded, color: context.appColors.textSecondary),
+            title: Text('关于 $kAppName', style: TextStyle(color: context.appColors.textPrimary)),
+            subtitle: Text(
+              '版本 $kAppVersion',
+              style: TextStyle(color: context.appColors.textSecondary, fontSize: 12),
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: context.appColors.textMuted),
+            onTap: () => showAboutWPlayerDialog(context),
           ),
         ),
       ],
@@ -221,6 +229,8 @@ class SettingsPage extends ConsumerWidget {
   }
 
   static Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
+    await ref.read(updateProxyProvider.notifier).ensureLoaded();
+    if (!context.mounted) return;
     final service = ref.read(updateServiceProvider);
     final accent = ref.read(accentColorProvider);
     _showSnack(context, '正在检查更新…');
@@ -237,6 +247,111 @@ class SettingsPage extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) _showSnack(context, '检查更新失败：$error');
     }
+  }
+}
+
+class _UpdateProxySection extends ConsumerStatefulWidget {
+  const _UpdateProxySection();
+
+  @override
+  ConsumerState<_UpdateProxySection> createState() => _UpdateProxySectionState();
+}
+
+class _UpdateProxySectionState extends ConsumerState<_UpdateProxySection> {
+  late final TextEditingController _urlController;
+  late final FocusNode _urlFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    _urlController = TextEditingController(text: ref.read(updateProxyProvider).url);
+    _urlFocus = FocusNode()..addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _urlFocus.removeListener(_onFocusChange);
+    _urlFocus.dispose();
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (_urlFocus.hasFocus) return;
+    final trimmed = _urlController.text.trim();
+    final url = trimmed.isEmpty ? kDefaultUpdateProxyUrl : trimmed;
+    if (_urlController.text != url) _urlController.text = url;
+    if (url != ref.read(updateProxyProvider).url) {
+      ref.read(updateProxyProvider.notifier).setUrl(url);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final proxy = ref.watch(updateProxyProvider);
+    final accent = ref.watch(accentColorProvider);
+    ref.listen<UpdateProxyState>(updateProxyProvider, (_, next) {
+      if (next.url != _urlController.text && !_urlFocus.hasFocus) {
+        _urlController.text = next.url;
+      }
+    });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          secondary: Icon(Icons.vpn_lock_rounded, color: accent),
+          title: Text('使用代理', style: TextStyle(color: context.appColors.textPrimary)),
+          subtitle: Text(
+            '检查更新与下载安装包时使用代理，默认关闭',
+            style: TextStyle(color: context.appColors.textSecondary, fontSize: 12),
+          ),
+          value: proxy.enabled,
+          onChanged: (value) =>
+              ref.read(updateProxyProvider.notifier).setEnabled(value),
+        ),
+        const Divider(height: 1, indent: 16, endIndent: 16),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '代理地址',
+                style: TextStyle(color: context.appColors.textSecondary, fontSize: 12.5),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _urlController,
+                focusNode: _urlFocus,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.done,
+                onChanged: (value) =>
+                    ref.read(updateProxyProvider.notifier).setUrl(value),
+                onSubmitted: (_) => _urlFocus.unfocus(),
+                style: TextStyle(color: context.appColors.textPrimary, fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: kDefaultUpdateProxyUrl,
+                  hintStyle: TextStyle(color: context.appColors.textMuted, fontSize: 13),
+                  isDense: true,
+                  prefixIcon: Icon(Icons.link_rounded, size: 18, color: accent),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '开启后，GitHub 链接会拼接到该代理地址后访问，失败时自动回退直连。',
+                style: TextStyle(
+                  color: context.appColors.textMuted,
+                  fontSize: 11.5,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

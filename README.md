@@ -140,7 +140,8 @@ powershell -ExecutionPolicy Bypass -File tool/build_release.ps1 -SingleArm64
 - 推送 `v*` 标签触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
   校验版本 → 运行测试 → 构建全架构 APK → 生成 `version.json` → 创建 GitHub Release 并上传全部资产。
 - 更新清单默认地址：`https://github.com/wadv-code/wplayer/releases/latest/download/version.json`
-  - 客户端请求版本清单与下载 APK 时，内部自动将 GitHub 地址改写为 `https://edgeone.gh-proxy.org/` 代理地址，失败时回退 GitHub 直连
+  - 设置页「更新」可开启/关闭代理（默认关闭），并编辑代理地址（默认 `https://edgeone.gh-proxy.org/`）
+  - 开启代理后，客户端内部在检查更新和下载 APK 时将 GitHub 地址改写为「代理地址 + GitHub 原地址」，失败时回退 GitHub 直连；关闭时直接连接 GitHub
   - `version.json` 中仍保存原始 GitHub 直链，不写入代理地址
   - `version.json` 包含 `versionCode / versionName / url / urls / notes / force`
   - `urls` 按 `arm64-v8a / armeabi-v7a / x86_64` 提供下载地址，客户端按设备 ABI 选择并回退 `url`

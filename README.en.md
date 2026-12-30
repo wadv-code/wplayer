@@ -137,7 +137,8 @@ See [docs/analysis/design.md](docs/analysis/design.md) for more build, obfuscati
 - Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
   verify version → run tests → build multi-ABI APKs → generate `version.json` → create a GitHub Release and upload all assets.
 - Default update manifest URL: `https://github.com/wadv-code/wplayer/releases/latest/download/version.json`
-  - The client rewrites GitHub manifest and APK URLs to `https://edgeone.gh-proxy.org/` internally at request time, with direct fallback
+  - Settings → Update has a proxy switch (off by default) and an editable proxy URL (default `https://edgeone.gh-proxy.org/`)
+  - When enabled, the client rewrites GitHub manifest/APK URLs to `<proxy base><original GitHub URL>` internally and falls back to direct GitHub on failure; when disabled it connects directly
   - `version.json` keeps the original GitHub URLs and never stores proxy URLs
   - `version.json` contains `versionCode / versionName / url / urls / notes / force`
   - `urls` provides download URLs for `arm64-v8a / armeabi-v7a / x86_64`; the client picks by device ABI and falls back to `url`

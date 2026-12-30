@@ -128,6 +128,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (!ref.read(autoCheckUpdateProvider)) return;
     await Future<void>.delayed(const Duration(seconds: 3));
     if (!mounted) return;
+    await ref.read(updateProxyProvider.notifier).ensureLoaded();
+    if (!mounted) return;
     final service = ref.read(updateServiceProvider);
     try {
       final info = await service.check();
