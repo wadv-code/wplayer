@@ -127,6 +127,8 @@ powershell -ExecutionPolicy Bypass -File tool/build_release.ps1 -SingleArm64
 
 ### 发布与 OTA 更新
 
+> **开发约束**：未经维护者明确要求，禁止执行构建、打包、提交推送或 GitHub Release 发布操作，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 - 本地一键发布（递增版本、构建全架构 release、生成 `updates/` 产物）：
 
   ```powershell

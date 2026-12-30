@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/repositories/library_scanner.dart' show resolveTrackArtwork;
@@ -29,20 +30,12 @@ class AppDock extends ConsumerWidget {
 
   static const List<String> tabLabels = ['曲库', '我的歌单', '播放列表', '最近播放', '设置'];
 
-  static const List<IconData> _icons = [
-    Icons.library_music_outlined,
-    Icons.queue_music_outlined,
-    Icons.playlist_play_rounded,
-    Icons.history_rounded,
-    Icons.settings_outlined,
-  ];
-
-  static const List<IconData> _activeIcons = [
-    Icons.library_music_rounded,
-    Icons.queue_music_rounded,
-    Icons.playlist_play_rounded,
-    Icons.history_rounded,
-    Icons.settings_rounded,
+  static const List<String> _icons = [
+    'assets/icons/nav_library.svg',
+    'assets/icons/nav_heart.svg',
+    'assets/icons/nav_playlist.svg',
+    'assets/icons/nav_history.svg',
+    'assets/icons/nav_settings.svg',
   ];
 
   @override
@@ -89,7 +82,7 @@ class AppDock extends ConsumerWidget {
                       Expanded(
                         child: _DockTab(
                           label: tabLabels[i],
-                          icon: i == selectedIndex ? _activeIcons[i] : _icons[i],
+                          iconAsset: _icons[i],
                           selected: i == selectedIndex,
                           accent: accent,
                           onTap: () => onSelectTab(i),
@@ -109,14 +102,14 @@ class AppDock extends ConsumerWidget {
 class _DockTab extends StatelessWidget {
   const _DockTab({
     required this.label,
-    required this.icon,
+    required this.iconAsset,
     required this.selected,
     required this.accent,
     required this.onTap,
   });
 
   final String label;
-  final IconData icon;
+  final String iconAsset;
   final bool selected;
   final Color accent;
   final VoidCallback onTap;
@@ -135,7 +128,13 @@ class _DockTab extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Center(
-            child: Icon(icon, size: 31, color: color),
+            child: SvgPicture.asset(
+              iconAsset,
+              width: 30,
+              height: 30,
+              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+              excludeFromSemantics: true,
+            ),
           ),
         ),
       ),

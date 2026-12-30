@@ -2,6 +2,14 @@
 
 感谢你愿意为 **wPlayer · 知音阁** 做出贡献！无论是报告问题、提出建议、改进代码还是完善文档，都非常欢迎。
 
+## 构建与发布约束（必须遵守）
+
+> **未经维护者明确指令，禁止执行任何构建或发布操作。**
+
+- **禁止构建/打包**：不要执行 `flutter build ...`、`tool/build_release.ps1`、`build_apk.cmd`、`打包发布.bat`、`tool/release.ps1`（包括本地打包）等构建或打包命令。
+- **禁止发布/推送 GitHub**：不要执行 `git commit`、`git push`、创建或推送标签、`tool/release.ps1 -Publish`、触发 GitHub Actions 或 `gh release create` 等操作。
+- 只有维护者明确要求“构建 / 打包 / 发布 / 推送”时，才执行对应操作；日常开发仅修改代码，并可用 `flutter analyze`、`flutter test` 做本地验证。
+
 ## 开发环境
 
 - Flutter 3.x（Dart SDK `^3.14.0`）

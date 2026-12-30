@@ -300,7 +300,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('曲库为空'), findsOneWidget);
       expect(find.byType(BrandLogo), findsOneWidget);
-      expect(find.byType(SvgPicture), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(BrandLogo), matching: find.byType(SvgPicture)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('我的歌单空态展示品牌 logo', (tester) async {
