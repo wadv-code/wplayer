@@ -2,8 +2,7 @@
 # then `flutter build apk --release --split-per-abi --obfuscate --split-debug-info=symbols`.
 #
 # Default: build split APKs for all ABIs Flutter supports (arm64-v8a, armeabi-v7a, x86_64).
-# Flutter only reads the libsqlite3.arm64.android.so / libsqlite3.arm.android.so files
-# that exist, so x86_64 has no sqlite3 native library in third_party/ yet.
+# Prebuilt sqlite3 libraries for all three ABIs live in third_party/.
 # -SingleArm64: build only the arm64-v8a APK via `--target-platform android-arm64`
 # without `--split-per-abi` (one app-release.apk, ~20 MB, for real devices).
 # Options:
@@ -24,10 +23,9 @@ Push-Location $root
 
 $exitCode = 0
 if (-not $NoPrepare) {
-    # arm64 + arm libraries are only ~2 MB each; copy all that third_party/ has,
-    # without the Windows test dll.
+    # Each library is ~2 MB; copy all that third_party/ has, without the Windows test dll.
     $prepScript = Join-Path $PSScriptRoot 'prepare_sqlite_assets.ps1'
-    & $prepScript -Abis @('arm64-v8a', 'armeabi-v7a') -NoWindowsDll -Clean
+    & $prepScript -Abis @('arm64-v8a', 'armeabi-v7a', 'x86_64') -NoWindowsDll -Clean
     if (-not $?) { $exitCode = 1 }
 }
 

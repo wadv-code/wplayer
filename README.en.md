@@ -80,7 +80,7 @@ Download the latest APK from [GitHub Releases](https://github.com/wadv-code/wpla
 | --- | --- | --- |
 | `arm64-v8a` | Most modern Android phones | Recommended |
 | `armeabi-v7a` | Older 32-bit Android devices | Legacy compatibility |
-| `x86_64` | Android emulators / testing | Missing prebuilt sqlite3 native library; for emulator preview only |
+| `x86_64` | Android emulators / testing | Emulators and test devices |
 
 - Minimum OS version: **Android 7.0 (API 24)**
 - Grant audio read permission when prompted on first launch; the app will scan local music automatically
