@@ -946,11 +946,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已选 1 首'), findsOneWidget);
       expect(find.byType(BatchActionBar), findsOneWidget);
-      // 全选只包含最近我的歌单中的曲目。
+      // 全选只包含最近播放中的曲目。
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选 2 首'), findsOneWidget);
       expect(container.read(selectionProvider), {tracks[0].id, tracks[1].id});
+      // 最近播放的批量操作是「移除」（只移出最近播放），不是删除文件。
+      expect(
+        find.descendant(of: find.byType(BatchActionBar), matching: find.text('移除')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: find.byType(BatchActionBar), matching: find.text('删除')),
+        findsNothing,
+      );
+      await tester.tap(find.descendant(of: find.byType(BatchActionBar), matching: find.text('移除')));
+      await tester.pumpAndSettle();
+      expect(find.text('已从最近播放移除 2 首'), findsOneWidget);
+      expect(await repo.recentTracks(), isEmpty);
+      // 曲库与本地文件不受影响。
+      expect((await repo.allTracks()).length, tracks.length);
     });
   });
 }

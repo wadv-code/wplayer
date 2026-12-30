@@ -621,7 +621,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('播放队列（4）'), findsOneWidget);
       expect(find.text('长按拖动排序'), findsOneWidget);
-      expect(find.byTooltip('移出队列'), findsWidgets);
+      expect(find.byTooltip('清空播放列表'), findsOneWidget);
+      expect(find.byTooltip('定位到正在播放'), findsOneWidget);
+      expect(find.byType(Dismissible), findsWidgets);
       expect(find.text('Song 1'), findsOneWidget);
       expect(find.text('Song 4'), findsOneWidget);
 

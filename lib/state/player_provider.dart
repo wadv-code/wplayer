@@ -337,6 +337,31 @@ class PlayerNotifier extends Notifier<PlaybackSnapshot> {
     return true;
   }
 
+  /// 清空当前播放队列并停止播放（用户手动清空播放列表）。
+  Future<void> clearQueue() async {
+    if (_queue.isEmpty && state.current == null) return;
+    _queue = const [];
+    state = state.copyWith(
+      queueLength: 0,
+      queue: const [],
+      index: -1,
+      clearCurrent: true,
+      playing: false,
+      position: Duration.zero,
+      duration: Duration.zero,
+      hasNext: false,
+      hasPrevious: false,
+    );
+    _lastRecordedTrackId = null;
+    try {
+      await _service.pause();
+    } catch (_) {}
+    _syncHandlerQueue();
+    try {
+      await ref.read(libraryRepositoryProvider).clearPlayerState();
+    } catch (_) {}
+  }
+
   /// 用新队列替换当前队列（不改变播放状态；当前曲目若仍在队列中则保持）。
   Future<void> _replaceQueue(List<Track> list, int index, {bool seekCurrent = false}) async {
     _queue = List.unmodifiable(list);

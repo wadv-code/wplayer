@@ -27,11 +27,12 @@ class AppDock extends ConsumerWidget {
   final ValueChanged<int> onSelectTab;
   final VoidCallback? onOpen;
 
-  static const List<String> tabLabels = ['曲库', '我的歌单', '最近播放', '设置'];
+  static const List<String> tabLabels = ['曲库', '我的歌单', '播放列表', '最近播放', '设置'];
 
   static const List<IconData> _icons = [
     Icons.library_music_outlined,
     Icons.queue_music_outlined,
+    Icons.playlist_play_rounded,
     Icons.history_rounded,
     Icons.settings_outlined,
   ];
@@ -39,6 +40,7 @@ class AppDock extends ConsumerWidget {
   static const List<IconData> _activeIcons = [
     Icons.library_music_rounded,
     Icons.queue_music_rounded,
+    Icons.playlist_play_rounded,
     Icons.history_rounded,
     Icons.settings_rounded,
   ];

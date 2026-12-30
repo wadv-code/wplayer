@@ -10,6 +10,7 @@ import 'package:wplayer/services/equalizer/equalizer_channel.dart';
 import 'package:wplayer/state/equalizer_provider.dart';
 import 'package:wplayer/state/library_provider.dart';
 import 'package:wplayer/state/player_provider.dart';
+import 'package:wplayer/state/recent_provider.dart';
 import 'package:wplayer/state/settings_provider.dart';
 import 'package:wplayer/ui/pages/home_page.dart';
 import 'package:wplayer/ui/pages/now_playing_page.dart';
@@ -301,6 +302,85 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(find.text('夜间通勤'), findsOneWidget);
+    });
+  });
+
+  group('播放列表 Tab', () {
+    testWidgets('位于歌单与最近播放之间；显示当前播放队列，可删除与定位', (tester) async {
+      expect(AppDock.tabLabels, ['曲库', '我的歌单', '播放列表', '最近播放', '设置']);
+
+      final container = await pumpHome(tester);
+      await tester.tap(find.byTooltip('播放列表'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放列表'), findsOneWidget);
+      expect(find.text('播放列表为空'), findsOneWidget);
+      expect(find.byTooltip('定位到正在播放'), findsOneWidget);
+
+      await container.read(playerProvider.notifier).playQueue(tracks, tracks.length - 1);
+      await tester.pumpAndSettle();
+      expect(find.text('12 首曲目'), findsOneWidget);
+      expect(find.byType(ReorderableListView), findsOneWidget);
+      expect(find.byIcon(Icons.drag_handle), findsWidgets);
+      expect(find.byType(Dismissible), findsWidgets);
+
+      // 左滑移除。
+      await tester.drag(find.byType(Dismissible).first, const Offset(-500, 0));
+      await tester.pumpAndSettle();
+      expect(container.read(playerProvider).queue.length, 11);
+
+      // 定位到当前播放曲目。
+      await tester.tap(find.byTooltip('定位到正在播放'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReorderableListView), findsOneWidget);
+
+      // 清空需弹窗确认：取消不清空，确认后清空并停止。
+      await tester.tap(find.byTooltip('清空播放列表'));
+      await tester.pumpAndSettle();
+      expect(find.text('清空播放列表？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(container.read(playerProvider).queue.length, 11);
+
+      await tester.tap(find.byTooltip('清空播放列表'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清空'));
+      await tester.pumpAndSettle();
+      expect(container.read(playerProvider).queue, isEmpty);
+      expect(container.read(playerProvider).current, isNull);
+      expect(find.text('播放列表为空'), findsOneWidget);
+    });
+  });
+
+  group('最近播放 Tab', () {
+    testWidgets('顶部有定位与清空图标按钮，定位可滚回当前播放曲目', (tester) async {
+      final container = await pumpHome(tester);
+      for (final t in tracks) {
+        await repo.markPlayed(t.id);
+      }
+      await container.read(recentPlaysProvider.notifier).refresh();
+      await container.read(playerProvider.notifier).playQueue(tracks, tracks.length - 1);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('最近播放'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('定位到正在播放'), findsOneWidget);
+      expect(find.byTooltip('清空最近播放'), findsOneWidget);
+      expect(find.text('清空'), findsNothing);
+
+      final scrollable = find.byType(Scrollable).last;
+      await tester.drag(scrollable, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<ScrollableState>(find.byType(Scrollable).last).position.pixels,
+        greaterThan(0),
+      );
+
+      await tester.tap(find.byTooltip('定位到正在播放'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<ScrollableState>(find.byType(Scrollable).last).position.pixels,
+        closeTo(0, 0.5),
+      );
     });
   });
 

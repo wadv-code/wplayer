@@ -418,10 +418,14 @@ class BatchActionBar extends ConsumerWidget {
     super.key,
     required this.tracks,
     this.onRemoveFromPlaylist,
+    this.onRemoveFromRecent,
   });
 
   final List<Track> tracks;
   final Future<void> Function(Track track)? onRemoveFromPlaylist;
+
+  /// 最近播放页传入：把批量栏的「删除」替换为只移出最近播放的「移除」。
+  final Future<void> Function(List<Track> tracks)? onRemoveFromRecent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -496,17 +500,34 @@ class BatchActionBar extends ConsumerWidget {
                         ? null
                         : () => shareTracks(context, ref, [...tracks]),
                   ),
-                  _BatchItem(
-                    icon: Icons.delete_outline_rounded,
-                    label: '删除',
-                    color: kDangerColor,
-                    onTap: tracks.isEmpty
-                        ? null
-                        : () async {
-                            final done = await confirmAndDeleteTracks(context, ref, [...tracks]);
-                            if (done) sel.clear();
-                          },
-                  ),
+                  if (onRemoveFromRecent != null)
+                    _BatchItem(
+                      icon: Icons.remove_circle_outline_rounded,
+                      label: '移除',
+                      color: accent,
+                      onTap: tracks.isEmpty
+                          ? null
+                          : () async {
+                              final list = [...tracks];
+                              await onRemoveFromRecent!(list);
+                              sel.clear();
+                              if (context.mounted) {
+                                showAppSnack(context, '已从最近播放移除 ${list.length} 首');
+                              }
+                            },
+                    )
+                  else
+                    _BatchItem(
+                      icon: Icons.delete_outline_rounded,
+                      label: '删除',
+                      color: kDangerColor,
+                      onTap: tracks.isEmpty
+                          ? null
+                          : () async {
+                              final done = await confirmAndDeleteTracks(context, ref, [...tracks]);
+                              if (done) sel.clear();
+                            },
+                    ),
                   if (onRemoveFromPlaylist != null)
                     _BatchItem(
                       icon: Icons.playlist_remove_rounded,

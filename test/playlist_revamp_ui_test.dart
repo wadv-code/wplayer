@@ -14,6 +14,7 @@ import 'package:wplayer/state/player_provider.dart';
 import 'package:wplayer/state/settings_provider.dart';
 import 'package:wplayer/ui/pages/home_page.dart';
 import 'package:wplayer/ui/pages/playlist_detail_page.dart';
+import 'package:wplayer/ui/widgets/album_tile.dart';
 
 import 'support/fake_player_service.dart';
 
@@ -120,7 +121,7 @@ void main() {
     return ProviderScope.containerOf(tester.element(find.byType(HomePage)));
   }
 
-  testWidgets('我的歌单 Tab 为 3 列九宫格卡片', (tester) async {
+  testWidgets('我的歌单 Tab 为 2 列卡片', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -136,12 +137,12 @@ void main() {
 
     final grid = tester.widget<GridView>(find.byType(GridView));
     final delegate = grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(delegate.crossAxisCount, 3);
-    expect(delegate.childAspectRatio, 0.68);
+    expect(delegate.crossAxisCount, 2);
+    expect(delegate.childAspectRatio, 0.8);
     expect(delegate.mainAxisSpacing, 10);
     expect(delegate.crossAxisSpacing, 8);
 
-    // 九宫格直接渲染，不再使用底部卡片背景/边框。
+    // 直接渲染，不再使用底部卡片背景/边框。
     final gridMaterials = tester.widgetList<Material>(
       find.descendant(of: find.byType(GridView), matching: find.byType(Material)),
     );
@@ -152,14 +153,14 @@ void main() {
     }
     expect(find.byTooltip('更多操作'), findsNWidgets(4));
 
-    // 3 列布局：前 3 张在同一行，第 4 张换到第二行。
+    // 2 列布局：前 2 张在同一行，第 3、4 张换到第二行。
     final rects = [for (final n in names) tester.getRect(find.text(n))];
     final tops = [for (final r in rects) r.top]..sort();
     final lefts = {for (final r in rects) r.left.round()};
-    expect(lefts.length, 3);
+    expect(lefts.length, 2);
     expect(tops[0], closeTo(tops[1], 0.5));
-    expect(tops[1], closeTo(tops[2], 0.5));
-    expect(tops[3], greaterThan(tops[0]));
+    expect(tops[2], closeTo(tops[3], 0.5));
+    expect(tops[2], greaterThan(tops[0]));
 
     await tester.tap(find.text('通勤收藏'));
     await tester.pumpAndSettle();
@@ -167,6 +168,11 @@ void main() {
   });
 
   testWidgets('添加歌曲抽屉：勾选框左侧小字提示已加入的歌单且不限制勾选', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final workId = await repo.createPlaylist('工作收藏');
     final commuteId = await repo.createPlaylist('通勤收藏');
     final sportId = await repo.createPlaylist('运动收藏');
@@ -189,7 +195,14 @@ void main() {
     final hintText = tester.widget<Text>(hintFinder).data!;
     expect(hintText, contains('通勤收藏'));
     expect(hintText, contains('运动收藏'));
-    expect(find.text('未加入歌单'), findsWidgets);
+    final unjoined = find.text('未加入歌单');
+    expect(unjoined, findsWidgets);
+    // 已加入歌单的主题色高亮，未加入为灰色。
+    final accent = ProviderScope.containerOf(
+      tester.element(find.byType(PlaylistDetailPage)),
+    ).read(accentColorProvider);
+    expect(tester.widget<Text>(hintFinder).style?.color, accent);
+    expect(tester.widget<Text>(unjoined.first).style?.color, isNot(accent));
 
     // 提示仅作展示，不限制勾选：点击该歌曲仍可加入当前歌单。
     await tester.tap(find.text('晴天'));
@@ -295,5 +308,62 @@ void main() {
     expect(find.text('江南'), findsOneWidget);
     expect(find.text('晴天'), findsNothing);
     expect(container.read(playerProvider).current, isNull);
+  });
+
+  testWidgets('歌单详情定位当前播放：曲目在歌单内滚动到当前项，不在则不滚动', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await LibraryScanner(repo).mergeTracks([
+      for (var i = 1; i <= 40; i++)
+        _track(100 + i, 'Song $i', 'Artist $i', 'Album $i', path: '/music/song_$i.mp3'),
+    ]);
+    final longId = await repo.createPlaylist('长歌单');
+    final all = await repo.allTracks();
+    await repo.addTracksToPlaylist(longId, [for (final t in all) t.id]);
+    final shortId = await repo.createPlaylist('短歌单');
+    final qingtian = all.firstWhere((t) => t.title == '晴天');
+    await repo.addTracksToPlaylist(shortId, [qingtian.id]);
+
+    final container = await pumpHome(tester);
+    await tester.tap(find.byTooltip('我的歌单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('长歌单'));
+    await tester.pumpAndSettle();
+
+    final locate = find.byTooltip('定位到正在播放');
+    IconButton locateButton() => tester.widget<IconButton>(
+          find.ancestor(of: locate, matching: find.byType(IconButton)),
+        );
+    expect(locateButton().onPressed, isNull);
+
+    // 播放歌单最后一首，首屏不可见；点击定位后滚动到当前曲目。
+    final playlistTracks = await repo.playlistTracks(longId);
+    final lastTrack = playlistTracks.last;
+    await container.read(playerProvider.notifier).playQueue(playlistTracks, playlistTracks.length - 1);
+    await tester.pumpAndSettle();
+    expect(locateButton().onPressed, isNotNull);
+    expect(find.text(lastTrack.title), findsNothing);
+
+    ScrollableState listScroll() => tester.state<ScrollableState>(
+          find.descendant(of: find.byType(TrackListView), matching: find.byType(Scrollable)),
+        );
+    final before = listScroll().position.pixels;
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(listScroll().position.pixels, greaterThan(before));
+    expect(find.text(lastTrack.title), findsOneWidget);
+
+    // 当前曲目不在该歌单中：点击定位不滚动。
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('短歌单'));
+    await tester.pumpAndSettle();
+    final shortBefore = listScroll().position.pixels;
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(listScroll().position.pixels, shortBefore);
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:wplayer/core/theme/app_theme.dart';
 import 'package:wplayer/data/db/database.dart';
 import 'package:wplayer/data/repositories/library_repository.dart';
 import 'package:wplayer/data/repositories/library_scanner.dart';
@@ -185,6 +186,45 @@ void main() {
       expect(find.byType(NowPlayingPage), findsNothing);
       expect(find.byType(HomePage), findsOneWidget);
       expect(find.descendant(of: find.byType(MiniPlayer), matching: heroFinder()), findsOneWidget);
+    });
+  });
+
+  group('正在播放页浅色模式', () {
+    testWidgets('浅色主题下背景以白色为基底（不再是深色）', (tester) async {
+      final container = await pumpHome(tester);
+      await container.read(playerProvider.notifier).playQueue(tracks, 0);
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildAppTheme(brightness: Brightness.light),
+            home: const NowPlayingPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingPage), findsOneWidget);
+
+      final decorations = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(NowPlayingPage),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((d) => d.decoration)
+          .whereType<BoxDecoration>()
+          .toList();
+      expect(
+        decorations.any(
+          (d) => d.gradient is LinearGradient &&
+              (d.gradient! as LinearGradient).colors.contains(Colors.white),
+        ),
+        isTrue,
+      );
+      expect(decorations.any((d) => d.color == AppColors.background), isFalse);
     });
   });
 

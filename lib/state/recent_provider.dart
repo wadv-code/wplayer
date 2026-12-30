@@ -22,6 +22,12 @@ class RecentPlaysNotifier extends AsyncNotifier<List<Track>> {
     await ref.read(libraryRepositoryProvider).clearRecent();
     await refresh();
   }
+
+  /// 仅从最近播放移除曲目，不删除曲库与本地文件。
+  Future<void> removeTracks(Iterable<int> ids) async {
+    await ref.read(libraryRepositoryProvider).removeRecentTracks(ids);
+    await refresh();
+  }
 }
 
 final recentPlaysProvider =

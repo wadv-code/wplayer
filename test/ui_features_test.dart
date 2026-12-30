@@ -231,8 +231,9 @@ void main() {
       // 最近我的歌单项 + 迷你播放条都会显示 Song 2。
       expect(find.text('Song 2'), findsWidgets);
 
-      // 清空
-      await tester.tap(find.text('清空'));
+      // 清空（图标按钮，无中文文案）。
+      expect(find.text('清空'), findsNothing);
+      await tester.tap(find.byTooltip('清空最近播放'));
       await tester.pumpAndSettle();
       expect(find.text('还没有播放记录'), findsOneWidget);
     });

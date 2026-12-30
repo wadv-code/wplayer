@@ -132,13 +132,61 @@ class UpdateService {
               ),
             );
 
-  /// 版本清单地址：默认取 GitHub 最新 Release 的 version.json 资产；
+  /// GitHub 直链代理：用于加速版本清单检查与 APK 下载。
+  static const String githubProxy = 'https://edgeone.gh-proxy.org/';
+
+  /// GitHub 直连的最新版本清单地址。
+  static const String directManifestUrl =
+      'https://github.com/wadv-code/wplayer/releases/latest/download/version.json';
+
+  /// 版本清单地址：默认经 gh-proxy 代理访问 GitHub 最新 Release 的 version.json；
   /// 也可通过 `--dart-define=UPDATE_MANIFEST_URL=...` 覆盖。
   static const String defaultManifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
     defaultValue:
-        'https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
+        'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
   );
+
+  /// 将 GitHub 直链改写为 gh-proxy 地址；已是代理地址或非 GitHub 地址则保持不变。
+  static String proxifyUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    if (trimmed.startsWith(githubProxy)) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && (uri.host == 'github.com' || uri.host == 'www.github.com')) {
+      return '$githubProxy$trimmed';
+    }
+    return trimmed;
+  }
+
+  /// 从代理地址还原 GitHub 直链，供代理失败时回退直连。
+  static String? _directGithubUrl(String url) {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith(githubProxy)) return null;
+    final rest = trimmed.substring(githubProxy.length);
+    final uri = Uri.tryParse(rest);
+    if (uri != null && (uri.host == 'github.com' || uri.host == 'www.github.com')) {
+      return rest;
+    }
+    return null;
+  }
+
+  /// 优先代理地址，GitHub 链接附带直连兜底。
+  static List<String> _candidateUrls(String raw) {
+    final proxied = proxifyUrl(raw);
+    final direct = _directGithubUrl(proxied);
+    return [proxied, if (direct != null && direct != proxied) direct];
+  }
+
+  static Uri _withCacheBuster(String url) {
+    final uri = Uri.parse(url);
+    return uri.replace(
+      queryParameters: {
+        ...uri.queryParameters,
+        't': DateTime.now().millisecondsSinceEpoch.toString(),
+      },
+    );
+  }
 
   final String manifestUrl;
   final Dio _dio;
@@ -163,10 +211,11 @@ class UpdateService {
     }
   }
 
-  /// 按当前设备 ABI 解析实际下载地址；无法解析时返回 null。
+  /// 按当前设备 ABI 解析实际下载地址（GitHub 链接自动走 gh-proxy 代理）；
+  /// 无法解析时返回 null。
   String? resolveDownloadUrl(UpdateInfo info) {
     final resolved = info.urlForAbi(_currentAbi());
-    return resolved.isEmpty ? null : resolved;
+    return resolved.isEmpty ? null : proxifyUrl(resolved);
   }
 
   /// 当前安装包的构建号（Android 的 versionCode 即 buildNumber）
@@ -183,33 +232,39 @@ class UpdateService {
     return 'v${package.version} (${package.buildNumber})';
   }
 
-  /// 检查更新；已是最新（清单版本不高于当前）时返回 null
+  /// 检查更新；已是最新（清单版本不高于当前）时返回 null。
+  /// 优先走 gh-proxy 代理，失败时自动回退 GitHub 直连。
   Future<UpdateInfo?> check() async {
-    Response<dynamic> response;
-    try {
-      // 带时间戳绕过 CDN / 静态服务器对 version.json 的缓存
-      response = await _dio.getUri<dynamic>(
-        Uri.parse(manifestUrl).replace(
-          queryParameters: {
-            't': DateTime.now().millisecondsSinceEpoch.toString(),
-          },
-        ),
-      );
-    } on DioException catch (error) {
-      throw UpdateException(_describe(error, '检查更新失败'));
-    }
+    final candidates = _candidateUrls(manifestUrl);
+    UpdateException? lastError;
+    for (var i = 0; i < candidates.length; i++) {
+      final candidate = candidates[i];
+      try {
+        Response<dynamic> response;
+        try {
+          // 带时间戳绕过 CDN / 静态服务器对 version.json 的缓存
+          response = await _dio.getUri<dynamic>(_withCacheBuster(candidate));
+        } on DioException catch (error) {
+          throw UpdateException(_describe(error, '检查更新失败'));
+        }
 
-    final data = response.data;
-    if (response.statusCode != 200 || data is! Map) {
-      throw UpdateException('版本清单获取失败（${response.statusCode ?? '无响应'}）');
-    }
+        final data = response.data;
+        if (response.statusCode != 200 || data is! Map) {
+          throw UpdateException('版本清单获取失败（${response.statusCode ?? '无响应'}）');
+        }
 
-    final info = UpdateInfo.fromJson(Map<String, dynamic>.from(data));
-    if (info.versionCode <= 0 || info.versionName.isEmpty || !info.hasDownloadUrl) {
-      throw const UpdateException('版本清单格式不正确');
+        final info = UpdateInfo.fromJson(Map<String, dynamic>.from(data));
+        if (info.versionCode <= 0 || info.versionName.isEmpty || !info.hasDownloadUrl) {
+          throw const UpdateException('版本清单格式不正确');
+        }
+        if (info.versionCode <= await currentVersionCode()) return null;
+        return info;
+      } on UpdateException catch (error) {
+        lastError = error;
+        if (i == candidates.length - 1) rethrow;
+      }
     }
-    if (info.versionCode <= await currentVersionCode()) return null;
-    return info;
+    throw lastError ?? const UpdateException('检查更新失败');
   }
 
   /// 下载新 APK，返回本地路径；[onProgress] 收下载字节、总大小与速率
@@ -224,6 +279,7 @@ class UpdateService {
     if (url == null) {
       throw const UpdateException('版本清单缺少当前设备可用的安装包地址');
     }
+    final candidates = _candidateUrls(url);
     final abi = _currentAbi();
     final base =
         await getExternalStorageDirectory() ?? await getTemporaryDirectory();
@@ -238,45 +294,57 @@ class UpdateService {
 
     // 先写 .part 临时文件，校验通过后再转正，避免半截文件被下次当成完整包
     final partial = File('$path.part');
-    if (await partial.exists()) await partial.delete();
 
-    final clock = Stopwatch()..start();
-    var markAt = Duration.zero;
-    var markReceived = 0;
-    var speed = 0.0;
+    DioException? lastDioError;
+    String? lastProblem;
+    for (final candidate in candidates) {
+      if (await partial.exists()) await partial.delete();
+      final clock = Stopwatch()..start();
+      var markAt = Duration.zero;
+      var markReceived = 0;
+      var speed = 0.0;
 
-    try {
-      await _dio.download(
-        url,
-        partial.path,
-        cancelToken: cancelToken,
-        onReceiveProgress: (received, total) {
-          // 速率取近半秒的均值：用整体均值会把开头握手慢算成一直很慢，
-          // 用瞬时值剩余时间又会每帧乱跳
-          final elapsed = clock.elapsed;
-          final span = elapsed - markAt;
-          if (span >= const Duration(milliseconds: 500)) {
-            speed = (received - markReceived) / (span.inMicroseconds / 1e6);
-            markAt = elapsed;
-            markReceived = received;
-          }
-          onProgress(
-            DownloadProgress(received: received, total: total, speed: speed),
-          );
-        },
-      );
-    } on DioException catch (error) {
-      if (CancelToken.isCancel(error)) {
-        throw const UpdateException('已取消下载');
+      try {
+        await _dio.download(
+          candidate,
+          partial.path,
+          cancelToken: cancelToken,
+          onReceiveProgress: (received, total) {
+            // 速率取近半秒的均值：用整体均值会把开头握手慢算成一直很慢，
+            // 用瞬时值剩余时间又会每帧乱跳
+            final elapsed = clock.elapsed;
+            final span = elapsed - markAt;
+            if (span >= const Duration(milliseconds: 500)) {
+              speed = (received - markReceived) / (span.inMicroseconds / 1e6);
+              markAt = elapsed;
+              markReceived = received;
+            }
+            onProgress(
+              DownloadProgress(received: received, total: total, speed: speed),
+            );
+          },
+        );
+      } on DioException catch (error) {
+        if (CancelToken.isCancel(error)) {
+          throw const UpdateException('已取消下载');
+        }
+        lastDioError = error;
+        lastProblem = _describe(error, '下载失败');
+        continue;
       }
-      throw UpdateException(_describe(error, '下载失败'));
+
+      lastDioError = null;
+      if (await _isCompleteApk(partial)) {
+        await partial.rename(path);
+        return path;
+      }
+      lastProblem = '安装包下载不完整，请重试';
     }
 
-    if (!await _isCompleteApk(partial)) {
-      throw const UpdateException('安装包下载不完整，请重试');
+    if (lastDioError != null) {
+      throw UpdateException(_describe(lastDioError, '下载失败'));
     }
-    await partial.rename(path);
-    return path;
+    throw UpdateException(lastProblem ?? '安装包下载不完整，请重试');
   }
 
   /// 文件存在且看起来是完整 APK（至少 1MB 且以 ZIP 头 PK 开头）

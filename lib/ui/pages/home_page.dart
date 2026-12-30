@@ -22,8 +22,10 @@ import '../widgets/brand_logo.dart';
 import '../widgets/common_dialogs.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_route.dart';
+import '../widgets/play_queue_list.dart';
 import '../widgets/playing_bars.dart';
 import '../widgets/track_actions_ui.dart';
+import '../widgets/top_bar_clear_button.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/update_dialog.dart';
 import 'album_detail_page.dart';
@@ -89,6 +91,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   final ScrollController _libraryScroll = ScrollController();
   final ScrollController _albumsScroll = ScrollController();
   final ScrollController _artistsScroll = ScrollController();
+  final ScrollController _queueScroll = ScrollController();
+  final ScrollController _recentScroll = ScrollController();
   late final PageController _sectionPageController = PageController();
 
   /// 专辑网格的单元格行高（含垂直间距），由网格布局按实际宽度测量，
@@ -163,6 +167,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     _libraryScroll.dispose();
     _albumsScroll.dispose();
     _artistsScroll.dispose();
+    _queueScroll.dispose();
+    _recentScroll.dispose();
     _sectionPageController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -311,6 +317,18 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
   }
 
+  /// 定位到最近播放列表中的当前正在播放曲目。
+  void _locateRecent() {
+    final cur = ref.read(playerProvider).current;
+    if (cur == null) return;
+    final tracks = ref.read(recentPlaysProvider).value ?? const <Track>[];
+    final idx = tracks.indexWhere((t) => isSameTrack(t, cur));
+    if (idx < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollToOffset(_recentScroll, idx * TrackListView.rowExtent);
+    });
+  }
+
   void _onLibraryScroll() {
     if (!_libraryScroll.hasClients) return;
     final p = _libraryScroll.position;
@@ -392,6 +410,10 @@ class _HomePageState extends ConsumerState<HomePage> {
   // -------------------------------------------------------------------------
 
   void _openNowPlaying() => openNowPlaying(context);
+
+  Future<void> _removeFromRecent(List<Track> tracks) async {
+    await ref.read(recentPlaysProvider.notifier).removeTracks(tracks.map((t) => t.id));
+  }
 
   Future<void> _createPlaylist() async {
     final name = await promptPlaylistName(context, title: '新建我的歌单', confirm: '创建');
@@ -545,7 +567,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (_tab == 0 && _section == _LibrarySection.songs) {
       return ref.read(filteredLibraryProvider);
     }
-    if (_tab == 2) {
+    if (_tab == 3) {
       return ref.read(recentPlaysProvider).value ?? const <Track>[];
     }
     return const <Track>[];
@@ -639,6 +661,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                           ? BatchActionBar(
                               key: const ValueKey('batch-bar'),
                               tracks: selectedTracks,
+                              onRemoveFromRecent: _tab == 3 ? _removeFromRecent : null,
                             )
                           : AppDock(
                               key: const ValueKey('app-dock'),
@@ -729,7 +752,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     final title = switch (_tab) {
       0 => '曲库',
       1 => '我的歌单',
-      2 => '最近播放',
+      2 => '播放列表',
+      3 => '最近播放',
       _ => '设置',
     };
 
@@ -875,6 +899,30 @@ class _HomePageState extends ConsumerState<HomePage> {
                   ),
                 ],
               ),
+            ] else if (_tab == 2) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PlayQueueLocateButton(controller: _queueScroll),
+                    const SizedBox(width: 8),
+                    const PlayQueueClearButton(),
+                  ],
+                ),
+              ),
+            ] else if (_tab == 3) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RecentLocateButton(onLocate: _locateRecent),
+                    const SizedBox(width: 8),
+                    const _RecentClearButton(),
+                  ],
+                ),
+              ),
             ],
           ],
         ),
@@ -892,7 +940,9 @@ class _HomePageState extends ConsumerState<HomePage> {
           onCreate: _createPlaylist,
         );
       case 2:
-        return const _RecentTab();
+        return _PlayQueueTab(scrollController: _queueScroll);
+      case 3:
+        return _RecentTab(scrollController: _recentScroll);
       default:
         return const SettingsPage(embedded: true);
     }
@@ -1210,16 +1260,19 @@ class _SectionTabs extends ConsumerWidget {
                 ),
               ),
             const Spacer(),
-            IconButton(
-              tooltip: '定位到正在播放',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-              onPressed: hasCurrent ? onLocate : null,
-              icon: Icon(
-                Icons.my_location_rounded,
-                size: 19,
-                color: hasCurrent ? accent : context.appColors.textMuted,
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: IconButton(
+                tooltip: '定位到正在播放',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                onPressed: hasCurrent ? onLocate : null,
+                icon: Icon(
+                  Icons.my_location_rounded,
+                  size: 19,
+                  color: hasCurrent ? accent : context.appColors.textMuted,
+                ),
               ),
             ),
           ],
@@ -1829,10 +1882,10 @@ class _PlaylistsTab extends ConsumerWidget {
             child: GridView.builder(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, _kDockReserve),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
+                crossAxisCount: 2,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 8,
-                childAspectRatio: 0.68,
+                childAspectRatio: 0.8,
               ),
               itemCount: playlists.length,
               itemBuilder: (context, i) => _PlaylistCard(playlist: playlists[i]),
@@ -2114,11 +2167,74 @@ Future<void> _showPlaylistActionsSheet(
 }
 
 // ---------------------------------------------------------------------------
+// 播放列表 Tab（当前播放队列）
+// ---------------------------------------------------------------------------
+
+class _PlayQueueTab extends ConsumerWidget {
+  const _PlayQueueTab({required this.scrollController});
+
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(playerProvider.select((s) => s.queue));
+    if (queue.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BrandLogo(size: 68),
+            const SizedBox(height: 10),
+            Text(
+              '播放列表为空',
+              style: TextStyle(color: context.appColors.textSecondary, fontSize: 15),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '播放任意歌曲后会出现在这里',
+              style: TextStyle(color: context.appColors.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+          child: Row(
+            children: [
+              Text(
+                '${queue.length} 首曲目',
+                style: TextStyle(color: context.appColors.textSecondary, fontSize: 11.5),
+              ),
+              const Spacer(),
+              Text(
+                '长按拖动排序',
+                style: TextStyle(color: context.appColors.textMuted, fontSize: 10.5),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: PlayQueueList(
+            controller: scrollController,
+            padding: const EdgeInsets.only(bottom: _kDockReserve),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 最近播放 Tab
 // ---------------------------------------------------------------------------
 
 class _RecentTab extends ConsumerWidget {
-  const _RecentTab();
+  const _RecentTab({required this.scrollController});
+
+  final ScrollController scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2142,32 +2258,59 @@ class _RecentTab extends ConsumerWidget {
             ),
           );
         }
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      ref.read(selectionProvider.notifier).clear();
-                      ref.read(recentPlaysProvider.notifier).clear();
-                    },
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 17),
-                    label: const Text('清空', style: TextStyle(fontSize: 12.5)),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: TrackListView(
-                tracks: tracks,
-                padding: const EdgeInsets.only(bottom: _kDockReserve),
-              ),
-            ),
-          ],
+        return TrackListView(
+          controller: scrollController,
+          tracks: tracks,
+          padding: const EdgeInsets.only(bottom: _kDockReserve),
         );
+      },
+    );
+  }
+}
+
+/// 最近播放顶部栏定位按钮：当前播放曲目在最近播放列表中时可用。
+class _RecentLocateButton extends ConsumerWidget {
+  const _RecentLocateButton({required this.onLocate});
+
+  final VoidCallback onLocate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(playerProvider.select((s) => s.current));
+    final recent = ref.watch(recentPlaysProvider.select((s) => s.value));
+    final accent = ref.watch(accentColorProvider);
+    final canLocate =
+        recent != null && recent.any((t) => isSameTrack(t, current));
+    return IconButton(
+      tooltip: '定位到正在播放',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      onPressed: canLocate ? onLocate : null,
+      icon: Icon(
+        Icons.my_location_rounded,
+        size: 19,
+        color: canLocate ? accent : context.appColors.textMuted,
+      ),
+    );
+  }
+}
+
+/// 最近播放顶部栏清空按钮：与播放列表清空按钮同一套图标样式与尺寸。
+class _RecentClearButton extends ConsumerWidget {
+  const _RecentClearButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasTracks = ref.watch(
+      recentPlaysProvider.select((s) => s.value?.isNotEmpty ?? false),
+    );
+    return TopBarClearButton(
+      tooltip: '清空最近播放',
+      enabled: hasTracks,
+      onPressed: () {
+        ref.read(selectionProvider.notifier).clear();
+        ref.read(recentPlaysProvider.notifier).clear();
       },
     );
   }

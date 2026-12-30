@@ -130,6 +130,13 @@ class LibraryRepository {
     await db.delete(db.recentPlays).go();
   }
 
+  /// 从最近播放中移除一批曲目（不删除曲库/本地文件）。
+  Future<int> removeRecentTracks(Iterable<int> ids) async {
+    final list = {for (final id in ids) if (id > 0) id}.toList();
+    if (list.isEmpty) return 0;
+    return (db.delete(db.recentPlays)..where((r) => r.trackId.isIn(list))).go();
+  }
+
   // ------------------------------------------------------------ 喜欢 / 评分 / 书签
 
   /// 设置一批曲目的“喜欢”状态，返回受影响行数。

@@ -288,9 +288,9 @@ class PlayModeButton extends ConsumerWidget {
 
   static IconData iconOf(PlayMode mode) => switch (mode) {
         PlayMode.order => Icons.repeat,
-        PlayMode.loopAll => Icons.repeat_on,
-        PlayMode.loopOne => Icons.repeat_one_on,
-        PlayMode.shuffle => Icons.shuffle_on_outlined,
+        PlayMode.loopAll => Icons.repeat,
+        PlayMode.loopOne => Icons.repeat_one,
+        PlayMode.shuffle => Icons.shuffle,
       };
 
   @override

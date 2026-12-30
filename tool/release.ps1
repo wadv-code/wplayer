@@ -6,6 +6,7 @@
 #   powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Version 1.2.0
 #   powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Notes "fix: xxx" -Force
 #   powershell -ExecutionPolicy Bypass -File tool\release.ps1 -DryRun
+#   powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Publish
 #
 # Behavior:
 #   - versionName: patch/minor/major bump (or -Version), buildNumber always +1
@@ -16,6 +17,9 @@
 #   - writes updates\version.json for the OTA manifest (url + per-ABI urls map)
 #   - syncs lib\ui\widgets\brand_logo.dart kAppVersion with the new version name
 #   - on build failure pubspec.yaml and brand_logo.dart are restored
+#   - -Publish: requires a clean working tree, commits the version bump, creates
+#     tag v<version> and pushes both; the Release workflow builds and uploads assets
+#   - -Interactive: asks the user to choose local build or GitHub publish
 
 param(
   [ValidateSet('patch', 'minor', 'major', 'none')]
@@ -23,11 +27,30 @@ param(
   [string]$Version,
   [string]$Notes,
   [switch]$Force,
-  [string]$ServerBase = 'https://github.com/wadv-code/wplayer/releases/download',
-  [switch]$DryRun
+  [string]$ServerBase = 'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/download',
+  [switch]$DryRun,
+  [switch]$Publish,
+  [switch]$Interactive
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Interactive) {
+  Write-Host '=================================================='
+  Write-Host '  wPlayer / 知音阁 打包发布'
+  Write-Host '=================================================='
+  Write-Host '  1. 本地打包（仅构建并生成 updates\ 产物）'
+  Write-Host '  2. 发布到 GitHub（构建 + 提交版本 + 推送标签）'
+  Write-Host '  0. 退出'
+  Write-Host '=================================================='
+  while ($true) {
+    $choice = (Read-Host '请选择 [1/2/0]').Trim()
+    if ($choice -eq '1') { $Publish = $false; break }
+    if ($choice -eq '2') { $Publish = $true; break }
+    if ($choice -eq '0') { exit 0 }
+    Write-Host '输入无效，请输入 1、2 或 0。' -ForegroundColor Yellow
+  }
+}
 
 $root = Split-Path -Parent $PSScriptRoot
 $pubspecPath = Join-Path $root 'pubspec.yaml'
@@ -86,6 +109,33 @@ Write-Host "Version: $currentName+$currentBuild -> $newName+$newBuild"
 if ($DryRun) {
   Write-Host 'DryRun: pubspec.yaml not modified, build skipped.'
   exit 0
+}
+
+# --- 2.5 publish preflight ----------------------------------------------------
+$tagName = "v$newName"
+$branchName = $null
+if ($Publish) {
+  $status = & git status --porcelain
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Publish requires a git repository.'
+  }
+  if ($status) {
+    throw 'Working tree is not clean. Commit or stash all changes before publishing to GitHub.'
+  }
+  $branch = & git symbolic-ref --quiet --short HEAD
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) {
+    throw 'Publish requires a checked-out branch (not detached HEAD).'
+  }
+  $branchName = $branch.Trim()
+  & git rev-parse -q --verify "refs/tags/$tagName" 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) {
+    throw "Tag $tagName already exists locally. Choose another version."
+  }
+  & git remote get-url origin 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Publish requires a git remote named origin.'
+  }
+  Write-Host "Publish target: origin/$branchName, tag $tagName"
 }
 
 # --- 3. update pubspec.yaml and brand_logo.dart kAppVersion -------------------
@@ -184,5 +234,27 @@ foreach ($apkName in $apkNames) {
 }
 Write-Host '  updates\version.json'
 Write-Host ''
-Write-Host "Create a GitHub Release with tag v$newName and upload all files from updates\."
-Write-Host "Remember to commit the version change ($currentName+$currentBuild -> $newName+$newBuild)."
+
+if ($Publish) {
+  # --- 7. commit version bump, tag and push (triggers GitHub Actions) ---------
+  Write-Host "Publishing to GitHub: committing version bump and pushing $tagName..."
+  & git add -- pubspec.yaml lib/ui/widgets/brand_logo.dart
+  if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
+  & git commit -m "chore(release): $tagName"
+  if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
+  & git tag -a $tagName -m $Notes
+  if ($LASTEXITCODE -ne 0) { throw "git tag $tagName failed." }
+  & git push origin $branchName
+  if ($LASTEXITCODE -ne 0) { throw "git push origin $branchName failed." }
+  & git push origin "refs/tags/$tagName"
+  if ($LASTEXITCODE -ne 0) { throw "git push tag $tagName failed." }
+
+  Write-Host ''
+  Write-Host "Published $tagName to GitHub." -ForegroundColor Green
+  Write-Host 'GitHub Actions Release workflow is now building and uploading the APKs.'
+  Write-Host "Track it at: https://github.com/wadv-code/wplayer/actions"
+} else {
+  Write-Host 'Local build complete. No commit, tag or push was performed.' -ForegroundColor Yellow
+  Write-Host "To publish, run again and choose publish, or pass -Publish (tag $tagName)."
+  Write-Host "Version files changed: $currentName+$currentBuild -> $newName+$newBuild"
+}

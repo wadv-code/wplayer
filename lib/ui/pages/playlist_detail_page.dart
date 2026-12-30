@@ -4,26 +4,68 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/track.dart';
 import '../../state/library_provider.dart';
+import '../../state/player_provider.dart';
 import '../../state/playlist_provider.dart';
 import '../../state/settings_provider.dart';
 import '../widgets/album_tile.dart';
 import '../widgets/brand_logo.dart';
+import '../widgets/now_playing_route.dart';
 import '../widgets/selection_host.dart';
 import '../widgets/track_tile.dart';
 
 /// 我的歌单详情页：查看曲目、移除曲目、向我的歌单添加曲目、点击曲目开始播放。
 /// 支持长按多选（区间选择）、批量操作栏与单曲 ⋮ 菜单（含「从我的歌单移除」）。
-class PlaylistDetailPage extends ConsumerWidget {
+class PlaylistDetailPage extends ConsumerStatefulWidget {
   const PlaylistDetailPage({super.key, required this.playlistId, required this.title});
 
   final int playlistId;
   final String title;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
+}
+
+class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
+  final ScrollController _listScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    super.dispose();
+  }
+
+  /// 定位到当前正在播放的曲目；若当前播放曲目不在本歌单中则不滚动。
+  void _locateCurrent(List<Track> tracks) {
+    final cur = ref.read(playerProvider).current;
+    if (cur == null) return;
+    final idx = tracks.indexWhere((t) => isSameTrack(t, cur));
+    if (idx < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listScroll.hasClients) return;
+      const duration = Duration(milliseconds: 260);
+      const curve = Curves.easeOutCubic;
+      final offset = idx * TrackListView.rowExtent;
+      final max = _listScroll.position.maxScrollExtent;
+      if (offset > max + 0.5) {
+        // 列表尚未布局到目标项时，先滚到当前末尾触发重排，再滚到目标位置。
+        _listScroll.animateTo(max, duration: duration, curve: curve).whenComplete(() {
+          if (!mounted || !_listScroll.hasClients) return;
+          final target = offset.clamp(0.0, _listScroll.position.maxScrollExtent).toDouble();
+          _listScroll.animateTo(target, duration: duration, curve: curve);
+        });
+      } else {
+        _listScroll.animateTo(offset, duration: duration, curve: curve);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playlistId = widget.playlistId;
     final tracksAsync = ref.watch(playlistTracksProvider(playlistId));
     final tracks = tracksAsync.value ?? const <Track>[];
     final accent = ref.watch(accentColorProvider);
+    final hasCurrent = ref.watch(playerProvider.select((s) => s.current != null));
 
     Future<void> removeFromPlaylist(Track t) async {
       await ref.read(playlistsProvider.notifier).removeTrack(playlistId, t.id);
@@ -33,12 +75,25 @@ class PlaylistDetailPage extends ConsumerWidget {
       tracks: tracks,
       onRemoveFromPlaylist: removeFromPlaylist,
       appBar: AppBar(
-        title: Text(title, overflow: TextOverflow.ellipsis),
+        title: Text(widget.title, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: '添加曲目',
             icon: const Icon(Icons.playlist_add),
-            onPressed: () => _showAddTracks(context, ref),
+            onPressed: () => _showAddTracks(context),
+          ),
+          IconButton(
+            tooltip: '定位到正在播放',
+            onPressed: hasCurrent && tracks.isNotEmpty
+                ? () => _locateCurrent(tracks)
+                : null,
+            icon: Icon(
+              Icons.my_location_rounded,
+              size: 20,
+              color: hasCurrent && tracks.isNotEmpty
+                  ? accent
+                  : context.appColors.textMuted,
+            ),
           ),
         ],
       ),
@@ -69,7 +124,7 @@ class PlaylistDetailPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: () => _showAddTracks(context, ref),
+                    onPressed: () => _showAddTracks(context),
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('添加曲目'),
                     style: OutlinedButton.styleFrom(foregroundColor: accent),
@@ -98,6 +153,7 @@ class PlaylistDetailPage extends ConsumerWidget {
               ),
               Expanded(
                 child: TrackListView(
+                  controller: _listScroll,
                   tracks: tracks,
                   padding: const EdgeInsets.only(bottom: 16),
                   onRemoveFromPlaylist: removeFromPlaylist,
@@ -110,7 +166,8 @@ class PlaylistDetailPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _showAddTracks(BuildContext context, WidgetRef ref) async {
+  Future<void> _showAddTracks(BuildContext context) async {
+    final playlistId = widget.playlistId;
     final selected = await showModalBottomSheet<List<int>>(
       context: context,
       isScrollControlled: true,
@@ -375,8 +432,13 @@ class _AddTracksSheetState extends ConsumerState<_AddTracksSheet> {
                                         overflow: TextOverflow.ellipsis,
                                         textAlign: TextAlign.right,
                                         style: TextStyle(
-                                          color: context.appColors.textMuted,
+                                          color: names.isEmpty
+                                              ? context.appColors.textMuted
+                                              : accent,
                                           fontSize: 10.5,
+                                          fontWeight: names.isEmpty
+                                              ? FontWeight.w400
+                                              : FontWeight.w500,
                                           height: 1.2,
                                         ),
                                       ),

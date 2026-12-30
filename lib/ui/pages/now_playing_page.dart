@@ -16,9 +16,8 @@ import '../../state/track_actions.dart';
 import '../widgets/album_tile.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/now_playing_route.dart';
-import '../widgets/playing_bars.dart';
+import '../widgets/play_queue_list.dart';
 import '../widgets/track_info_sheet.dart';
-import '../widgets/track_tile.dart';
 import 'equalizer_page.dart';
 
 /// 正在播放页（全屏 · 深色紧凑风格）。从迷你播放条或曲目列表进入。
@@ -320,6 +319,7 @@ class _NowPlayingBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final image = track.hasArtwork ? resolveTrackArtwork(track.artworkKey) : null;
+    final isDark = context.appColors.isDark;
     if (image == null) {
       return _GradientBackground(
         accent: accent,
@@ -347,16 +347,21 @@ class _NowPlayingBackground extends StatelessWidget {
               ),
             ),
           ),
-          // 压暗层：上深下更深，保证文字/控件可读。
+          // 遮罩层：深色模式压暗，浅色模式提亮为白色，保证前景文字/控件可读。
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.55),
-                  Colors.black.withValues(alpha: 0.78),
-                ],
+                colors: isDark
+                    ? [
+                        Colors.black.withValues(alpha: 0.55),
+                        Colors.black.withValues(alpha: 0.78),
+                      ]
+                    : [
+                        Colors.white.withValues(alpha: 0.72),
+                        Colors.white.withValues(alpha: 0.9),
+                      ],
               ),
             ),
           ),
@@ -380,17 +385,25 @@ class _GradientBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.appColors.isDark;
+    final base = isDark ? context.appColors.background : Colors.white;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: context.appColors.background,
+        color: base,
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [
-            accentDim.withValues(alpha: 0.55),
-            context.appColors.background,
-            accent.withValues(alpha: 0.16),
-          ],
+          colors: isDark
+              ? [
+                  accentDim.withValues(alpha: 0.55),
+                  base,
+                  accent.withValues(alpha: 0.16),
+                ]
+              : [
+                  accentLight.withValues(alpha: 0.26),
+                  base,
+                  accent.withValues(alpha: 0.1),
+                ],
           stops: const [0.0, 0.55, 1.0],
         ),
       ),
@@ -516,7 +529,7 @@ class _PlayerView extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 1),
+        const SizedBox(height: 8),
         // 歌手 + 睡眠定时。
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -653,7 +666,7 @@ class _AlbumArtCover extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.45),
+              color: Colors.black.withValues(alpha: context.appColors.isDark ? 0.45 : 0.18),
               blurRadius: 28,
               offset: const Offset(0, 12),
               spreadRadius: 0,
@@ -996,18 +1009,31 @@ class _LyricsViewState extends ConsumerState<_LyricsView> {
   }
 }
 
-class _QueueView extends ConsumerWidget {
+class _QueueView extends StatefulWidget {
   const _QueueView({required this.current});
 
   final Track current;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return const Column(
+  State<_QueueView> createState() => _QueueViewState();
+}
+
+class _QueueViewState extends State<_QueueView> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
       children: [
-        _QueueHeader(),
-        Divider(height: 1),
-        Expanded(child: _QueueList()),
+        _QueueHeader(controller: _controller),
+        const Divider(height: 1),
+        Expanded(child: PlayQueueList(controller: _controller)),
       ],
     );
   }
@@ -1015,13 +1041,15 @@ class _QueueView extends ConsumerWidget {
 
 /// 队列标题：只订阅队列长度（不订阅 position，避免每 2 秒重建列表）。
 class _QueueHeader extends ConsumerWidget {
-  const _QueueHeader();
+  const _QueueHeader({required this.controller});
+
+  final ScrollController controller;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final length = ref.watch(playerProvider.select((s) => s.queueLength));
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
       child: Row(
         children: [
           Icon(Icons.queue_music, color: context.appColors.textSecondary, size: 20),
@@ -1035,85 +1063,15 @@ class _QueueHeader extends ConsumerWidget {
             '长按拖动排序',
             style: TextStyle(color: context.appColors.textMuted, fontSize: 10.5),
           ),
+          const SizedBox(width: 8),
+          PlayQueueLocateButton(controller: controller),
+          const SizedBox(width: 8),
+          const Padding(
+            padding: EdgeInsets.only(right: 6),
+            child: PlayQueueClearButton(size: 20),
+          ),
         ],
       ),
-    );
-  }
-}
-
-/// 队列列表：只订阅队列本身与当前索引，避免进度事件触发列表重建。
-class _QueueList extends ConsumerWidget {
-  const _QueueList();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final queue = ref.watch(playerProvider.select((s) => s.queue));
-    final index = ref.watch(playerProvider.select((s) => s.index));
-    final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final player = ref.read(playerProvider.notifier);
-    final accent = ref.watch(accentColorProvider);
-    return ReorderableListView.builder(
-      buildDefaultDragHandles: false,
-      itemCount: queue.length,
-      padding: const EdgeInsets.only(bottom: 16),
-      onReorder: (oldIndex, newIndex) => player.reorder(oldIndex, newIndex),
-      itemBuilder: (context, i) {
-        final track = queue[i];
-        final isCurrent = i == index;
-        return Material(
-          key: ValueKey('${track.id}_${track.path}_$i'),
-          color: Colors.transparent,
-          child: SizedBox(
-            height: kTrackRowHeight,
-            child: Row(
-              children: [
-                ReorderableDragStartListener(
-                  index: i,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Icon(Icons.drag_handle, color: context.appColors.textMuted, size: 18),
-                  ),
-                ),
-                Expanded(
-                  child: TrackTile(
-                    track: track,
-                    onTap: () => playOrOpenNowPlaying(
-                      context,
-                      ref,
-                      queue,
-                      i,
-                      openPage: false,
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (isCurrent)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: PlayingBarsIndicator(
-                              animating: playing,
-                              color: accent,
-                              width: 18,
-                              height: 16,
-                            ),
-                          ),
-                        IconButton(
-                          tooltip: '移出队列',
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                          icon: Icon(Icons.close, color: context.appColors.textSecondary, size: 16),
-                          onPressed: queue.length <= 1 ? null : () => player.removeFromQueue(i),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

@@ -108,6 +108,22 @@ void main() {
       expect(empty.hasDownloadUrl, isFalse);
     });
 
+    test('GitHub 地址自动改写为 gh-proxy，代理/非 GitHub 地址保持不变', () {
+      expect(
+        UpdateService.proxifyUrl(
+          'https://github.com/wadv-code/wplayer/releases/download/v1.0.0/wplayer-1.0.0-arm64-v8a.apk',
+        ),
+        'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/download/v1.0.0/wplayer-1.0.0-arm64-v8a.apk',
+      );
+      const proxied =
+          'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/latest/download/version.json';
+      expect(UpdateService.proxifyUrl(proxied), proxied);
+      expect(
+        UpdateService.proxifyUrl('https://example.com/a.apk'),
+        'https://example.com/a.apk',
+      );
+    });
+
     test('resolveDownloadUrl 按设备 ABI 选择地址并支持兜底', () {
       const info = UpdateInfo(
         versionCode: 12,
@@ -158,6 +174,15 @@ void main() {
       expect(
         UpdateService(dio: dio, abiReader: () => 'arm64-v8a').resolveDownloadUrl(noUrl),
         isNull,
+      );
+      const githubInfo = UpdateInfo(
+        versionCode: 12,
+        versionName: '1.0.11',
+        url: 'https://github.com/wadv-code/wplayer/releases/download/v1.0.11/wplayer-1.0.11-arm64-v8a.apk',
+      );
+      expect(
+        UpdateService(dio: dio, abiReader: () => 'arm64-v8a').resolveDownloadUrl(githubInfo),
+        'https://edgeone.gh-proxy.org/https://github.com/wadv-code/wplayer/releases/download/v1.0.11/wplayer-1.0.11-arm64-v8a.apk',
       );
     });
 
@@ -217,9 +242,39 @@ void main() {
       expect(info.versionName, '1.0.1');
       expect(info.notes, '更新说明');
       expect(info.force, isTrue);
-      expect(adapter.lastOptions!.uri.path,
-          '/wadv-code/wplayer/releases/latest/download/version.json');
+      expect(adapter.lastOptions!.uri.host, 'edgeone.gh-proxy.org');
+      expect(
+        adapter.lastOptions!.uri.path,
+        '/https://github.com/wadv-code/wplayer/releases/latest/download/version.json',
+      );
       expect(adapter.lastOptions!.uri.queryParameters['t'], isNotEmpty);
+    });
+
+    test('代理检查更新失败时自动回退 GitHub 直连', () async {
+      final dio = Dio(BaseOptions(validateStatus: (_) => true));
+      final adapter = _FakeAdapter((options) async {
+        if (options.uri.host == 'edgeone.gh-proxy.org') {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }
+        return _json(const {
+          'versionCode': 6,
+          'versionName': '1.0.1',
+          'url': 'https://github.com/wadv-code/wplayer/releases/download/v1.0.1/wplayer-1.0.1-arm64-v8a.apk',
+        });
+      });
+      dio.httpClientAdapter = adapter;
+      final service = UpdateService(
+        dio: dio,
+        versionCodeReader: () async => 5,
+      );
+
+      final info = await service.check();
+      expect(info, isNotNull);
+      expect(info!.versionCode, 6);
+      expect(adapter.lastOptions!.uri.host, 'github.com');
     });
 
     test('服务器版本不高于当前版本时返回 null', () async {
