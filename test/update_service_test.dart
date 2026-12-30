@@ -186,6 +186,29 @@ void main() {
       );
     });
 
+    test('download 缓存文件名包含 versionCode，避免同名新包复用旧文件', () {
+      final service = UpdateService(dio: Dio(), abiReader: () => 'arm64-v8a');
+      const old = UpdateInfo(
+        versionCode: 12,
+        versionName: '1.0.11',
+        url: 'https://example.com/a.apk',
+      );
+      const rebuilt = UpdateInfo(
+        versionCode: 13,
+        versionName: '1.0.11',
+        url: 'https://example.com/a.apk',
+      );
+      expect(service.cacheFileName(old, 'arm64-v8a'), 'wplayer-1.0.11-12-arm64-v8a.apk');
+      expect(service.cacheFileName(rebuilt, 'arm64-v8a'), 'wplayer-1.0.11-13-arm64-v8a.apk');
+      expect(service.cacheFileName(rebuilt, null), 'wplayer-1.0.11-13.apk');
+      const weird = UpdateInfo(
+        versionCode: 1,
+        versionName: '../bad name',
+        url: 'https://example.com/a.apk',
+      );
+      expect(service.cacheFileName(weird, 'x86_64'), 'wplayer-.._bad_name-1-x86_64.apk');
+    });
+
     test('fraction 与 remaining 处理未知大小与零速率', () {
       const half = DownloadProgress(received: 500, total: 1000, speed: 100);
       expect(half.fraction, 0.5);

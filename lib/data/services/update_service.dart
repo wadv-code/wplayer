@@ -218,6 +218,14 @@ class UpdateService {
     return resolved.isEmpty ? null : proxifyUrl(resolved);
   }
 
+  /// 已下载 APK 的缓存文件名：同时包含 versionName 与 versionCode，
+  /// 避免同名版本重新发包（build number 递增）时误复用旧安装包。
+  String cacheFileName(UpdateInfo info, String? abi) {
+    final safeName = info.versionName.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final suffix = abi == null ? '' : '-$abi';
+    return 'wplayer-$safeName-${info.versionCode}$suffix.apk';
+  }
+
   /// 当前安装包的构建号（Android 的 versionCode 即 buildNumber）
   Future<int> currentVersionCode() async {
     if (versionCodeReader != null) return versionCodeReader!();
@@ -285,8 +293,7 @@ class UpdateService {
         await getExternalStorageDirectory() ?? await getTemporaryDirectory();
     final dir = Directory('${base.path}/update');
     if (!await dir.exists()) await dir.create(recursive: true);
-    final suffix = abi == null ? '' : '-$abi';
-    final path = '${dir.path}/wplayer-${info.versionName}$suffix.apk';
+    final path = '${dir.path}/${cacheFileName(info, abi)}';
     final file = File(path);
 
     // 之前已下好同一个包：直接复用，重进 App 不用再等一次下载

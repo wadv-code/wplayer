@@ -135,6 +135,13 @@ if ($Publish) {
   if ($LASTEXITCODE -ne 0) {
     throw 'Publish requires a git remote named origin.'
   }
+  $remoteTag = & git ls-remote --tags origin "refs/tags/$tagName"
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Cannot query origin tags. Check network and remote access.'
+  }
+  if ($remoteTag) {
+    throw "Tag $tagName already exists on origin. Choose another version."
+  }
   Write-Host "Publish target: origin/$branchName, tag $tagName"
 }
 
